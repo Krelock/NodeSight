@@ -88,6 +88,13 @@ LOCALE.ORE = {
     ["錫礦"] = "tin vein",
     ["真銀礦床"] = "truesilver deposit",
     ["真銀礦石"] = "truesilver deposit",
+    ["一塊琥珀"] = "chunk of amber",
+    ["大塊琥珀"] = "large chunk of amber",
+    ["黑鐵礦床"] = "dark iron deposit",
+    ["火岩礦脈"] = "incendicite mineral vein",
+    ["秘銀礦床"] = "mithril deposit",
+    ["軟泥覆蓋的秘銀礦床"] = "ooze covered mithril deposit",
+    ["軟泥覆蓋的銀礦脈"] = "ooze covered silver vein",
 }
 
 LOCALE.TREASURE = {

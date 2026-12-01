@@ -84,6 +84,9 @@ LOCALE.ORE = {
     ["锡矿"] = "tin vein",
     ["真银矿石"] = "truesilver deposit",
     ["真银矿脉"] = "truesilver deposit",
+    ["琥珀块"] = "chunk of amber",
+    ["大块琥珀"] = "large chunk of amber",
+    ["沉重的瑟银矿"] = "heavy thorium vein",
 }
 
 LOCALE.TREASURE = {

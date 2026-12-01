@@ -90,6 +90,7 @@ LOCALE.ORE = {
     ["별빛은 광맥"] = "starsilver vein",
     ["주석 광맥"] = "tin vein",
     ["진은 광맥"] = "truesilver deposit",
+    ["육중한 토륨 광맥"] = "heavy thorium vein",
 }
 
 LOCALE.TREASURE = {

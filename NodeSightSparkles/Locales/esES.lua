@@ -50,6 +50,7 @@ LOCALE.HERBS = {
     ["acérita salvaje"] = "wild steelbloom",
     ["flor de paz marchita"] = "wilted peacebloom",
     ["ivernalia"] = "wintersbite",
+    ["invernalia"] = "wintersbite",
 }
 -- New Forever herbs: their item names, not yet confirmed as node names.
 LOCALE.ITEM_HERBS = {
@@ -89,6 +90,8 @@ LOCALE.ORE = {
     ["filón de plataestelar"] = "starsilver vein",
     ["filón de estaño"] = "tin vein",
     ["depósito de veraplata"] = "truesilver deposit",
+    ["trozo de ámbar"] = "chunk of amber",
+    ["trozo de ámbar grande"] = "large chunk of amber",
 }
 
 LOCALE.TREASURE = {

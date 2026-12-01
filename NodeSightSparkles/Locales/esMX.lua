@@ -81,6 +81,7 @@ LOCALE.ORE = {
     ["filón pequeño de torio"] = "small thorium vein",
     ["filón de estaño"] = "tin vein",
     ["depósito de veraplata"] = "truesilver deposit",
+    ["filón de cobre escasa"] = "poor copper vein",
 }
 
 LOCALE.TREASURE = {

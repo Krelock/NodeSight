@@ -93,6 +93,7 @@ LOCALE.ORE = {
     ["veine d'astrargent"] = "starsilver vein",
     ["filon d'étain"] = "tin vein",
     ["gisement de vrai-argent"] = "truesilver deposit",
+    ["filon de thorium lourd"] = "heavy thorium vein",
 }
 
 LOCALE.TREASURE = {

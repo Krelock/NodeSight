@@ -49,6 +49,7 @@ LOCALE.HERBS = {
     ["Ácera-agreste"] = "wild steelbloom",
     ["botão-da-paz murcho"] = "wilted peacebloom",
     ["boquinha-do-inverno"] = "wintersbite",
+    ["bigode-de-hadggar"] = "khadgar's whisker",
 }
 -- New Forever herbs: their item names, not yet confirmed as node names.
 LOCALE.ITEM_HERBS = {
@@ -85,6 +86,8 @@ LOCALE.ORE = {
     ["veio de tório escasso"] = "small thorium vein",
     ["veio de estanho"] = "tin vein",
     ["depósito de veraprata"] = "truesilver deposit",
+    ["pedaço de âmbar"] = "chunk of amber",
+    ["pedaço de âmbar grande"] = "large chunk of amber",
 }
 
 LOCALE.TREASURE = {
