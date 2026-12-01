@@ -90,17 +90,29 @@ local looted = {} -- plate: a corpse whose loot window opened (its sparkles gone
 local KINDS = { "herbs", "ore", "chests", "quests", "others", "bobber", "skinning", "loot" }
 local KEYS = {
     herbs = { style = "herbStyle", color = "sparkleColor", color2 = "sparkleColor2", size = "size", height = "height", count = "count",
-        made = "herbMade", style2 = "herbStyle2", made2 = "herbMade2", glow = "herbNodeGlow" },
+        made = "herbMade", style2 = "herbStyle2", made2 = "herbMade2", glow = "herbNodeGlow", sound = "herbSound" },
 }
 -- made: the id of a Sparkle Maker sparkle used instead of the style; style2 or made2: a
--- second style or sparkle shown with it; glow: a soft glow around the node too (nil is off).
+-- second style or sparkle shown with it; glow: a soft glow around the node too (nil is off);
+-- sound: its own Sparkle sound (nil follows the one for all).
 for _, kind in ipairs({ "ore", "chests", "quests", "others", "bobber", "skinning", "loot" }) do
     KEYS[kind] = { style = kind .. "Style", color = kind .. "Color", color2 = kind .. "Color2", size = kind .. "Size", height = kind .. "Height",
         count = kind .. "Count", made = kind .. "Made", style2 = kind .. "Style2", made2 = kind .. "Made2",
-        glow = kind .. "NodeGlow" }
+        glow = kind .. "NodeGlow", sound = kind .. "Sound" }
 end
 
 local function Look(kind, what) return ns.db[KEYS[kind or "herbs"][what]] end
+
+-- Whether a kind's sparkles have the sound.
+function ns.SparkleSound(kind)
+    local own = Look(kind, "sound")
+    if own == nil then own = ns.db.sparkleSound end
+    return own == true
+end
+-- The sound for all was changed: no kind has its own any more.
+function ns.SparkleSoundForAll()
+    for _, kind in ipairs(KINDS) do ns.db[KEYS[kind].sound] = nil end
+end
 
 -- A kind's two colors; with no second color saved, the first twice.
 local function Colors(kind)
@@ -161,7 +173,7 @@ local function HasName(name, a, b)
 end
 
 -- "herbs", "ore", "skinning", "loot" (the loot cursor: a corpse to loot, or a chest),
--- "quests", "others", or "plain" (never sparkles: guild vault, mailbox, chairs, doors).
+-- "quests", "others", or "plain" (never sparkles: guild vault, chairs, doors).
 -- A hidden icon counts as "others".
 local function Kind(icon)
     if not icon:IsShown() then return "others" end
@@ -171,7 +183,6 @@ local function Kind(icon)
     if HasName(texture, "skin") or HasName(atlas, "skin") then return "skinning" end
     if HasName(texture, "loot") or HasName(atlas, "loot") then return "loot" end
     if HasName(texture, "buy") or HasName(atlas, "buy") then return "plain" end
-    if HasName(texture, "mail") or HasName(atlas, "mail") then return "plain" end
     if HasName(texture, "questinteract") or HasName(atlas, "questinteract") then return "quests" end
     if HasName(texture, "interact") or HasName(atlas, "interact") then return "plain" end
     return "others"
@@ -394,7 +405,8 @@ end
 -- A texture of a style: added light, above the twinkles (sublevels 2 and up).
 -- The game never frees textures, so a frame keeps the ones a style gave back
 -- (Free) and hands them out again. "half" is HalfGlow's picture. how: "painted"
--- (drawn as it is, not as light).
+-- (drawn as it is, not as light). A style can give it a hue, its own color while the
+-- style's is white.
 local function Layer(frame, picture, sublevel, light, how)
     local key = tostring(picture) .. ":" .. sublevel .. (light and "+" or "") .. (how or "")
     local free = frame.free[key]
@@ -408,6 +420,7 @@ local function Layer(frame, picture, sublevel, light, how)
         texture.layerKey, texture.light, texture.water = key, light, picture == RING or picture == BUBBLE
         texture.column = picture == "half"
     end
+    texture.hue = nil
     texture:Hide()
     return texture
 end
@@ -640,6 +653,12 @@ end
 local More = {
     LEAVES = { "housing-celebrationtoast-leaf-bottom01", "housing-celebrationtoast-leaf-bottom02",
         "housing-celebrationtoast-leaf-bottom03", "housing-celebrationtoast-leaf-bottom04" },
+    -- Snowflakes: spells/snowflake2, textures/weather/snowflake01, the Northrend login
+    -- screen's and particles/snowflake; and a small one in a picture's upper left corner.
+    FLAKES = { 166914, 186228, 236121, 165443 },
+    SMALL_FLAKE = 196219,
+    WINTER_VEIL = { 235485, 11 / 128, 80 / 128, 0, 69 / 128 }, -- the calendar's Feast of Winter Veil (its tree)
+    HUES = { { 1, 0.25, 0.2 }, { 0.3, 1, 0.35 }, { 1, 0.8, 0.3 }, { 0.45, 0.75, 1 } }, -- red, green, gold, blue
 }
 
 function More.EmberSpawn(m, S)
@@ -663,6 +682,24 @@ function More.LeafSpawn(m, S)
     m.s = S * (0.12 + 0.05 * random())
 end
 
+function More.FlakeSpawn(m, S)
+    m.life = 4.5 + 3 * random()
+    m.x, m.y, m.fall = (random() - 0.5) * S, S * (0.55 + 0.15 * random()), S * (0.85 + 0.2 * random())
+    m.sway, m.ph, m.f, m.spin = S * (0.03 + 0.06 * random()), random() * 2 * pi, 0.8 + 0.6 * random(), (random() - 0.5) * 1.4
+    m.s = S * (0.08 + 0.07 * random())
+end
+
+function More.HolidaySpawn(m, S)
+    m.life = 1 + 1.4 * random()
+    m.x, m.y, m.s = (random() - 0.5) * 0.9 * S, (random() - 0.5) * 0.7 * S, S * (0.18 + 0.12 * random())
+end
+
+function More.SmallFlake(frame)
+    local flake = Layer(frame, More.SMALL_FLAKE, 3, false, "painted")
+    flake:SetTexCoord(0, 0.4375, 0.03125, 0.46875)
+    return flake
+end
+
 -- In for its first share of its life, out over its last.
 function More.InOut(u, first, last)
     if u <= 0 then return 0 end
@@ -676,7 +713,8 @@ end
 -- animations above. start: the look a style comes with when it is picked;
 -- only: the one kind it is made for (the rest fit every kind); group: its section
 -- on the Sparkle Maker's page; maker: only there (the kinds' pages have no room
--- for more tiles).
+-- for more tiles; these come last); hues: it has colors of its own while white;
+-- badge: a picture that marks a special one (they stand in a row of their own).
 local STYLES = {
     { name = "Twinkle", group = "Sparkles", twinkle = true, start = { size = 100, height = -60, count = 9, color = "ffffffff" },
         tip = "Sparkles grow, drift up and fade." },
@@ -929,6 +967,122 @@ local STYLES = {
         Draw = function(frame, p, S, _, c)
             for _, f in ipairs(p.flies) do PutFly(frame, f, S, c) end
         end },
+    { name = "Snowflakes", group = "Christmas", badge = More.WINTER_VEIL, start = { size = 110, height = -60, count = 9, color = "ffd1edff", color2 = "ffeaf6ff" },
+        tip = "Snowflakes drift down and slowly turn. Higher count, more flakes.",
+        Build = function(frame, n, S)
+            local flakes = {}
+            for i = 1, max(3, floor(n * 1.4 + 0.5)) do
+                local m = { glow = Layer(frame, GLOW, 2), body = Layer(frame, More.FLAKES[(i - 1) % #More.FLAKES + 1], 3, false, "painted") }
+                More.FlakeSpawn(m, S)
+                m.t = -random() * m.life
+                flakes[i] = m
+            end
+            return { motes = flakes }
+        end,
+        Draw = function(frame, p, S, elapsed)
+            Age(p.motes, elapsed, More.FlakeSpawn, S)
+            for _, m in ipairs(p.motes) do
+                local u = m.t / m.life
+                local k = More.InOut(u, 0.15, 0.2)
+                local x, y = m.x + sin(m.t * m.f + m.ph) * m.sway, m.y - u * m.fall
+                Put(frame, m.glow, x, y, m.s * 1.1, nil, 0.22 * k)
+                m.body:SetRotation(m.ph + m.t * m.spin)
+                Put(frame, m.body, x, y, m.s, nil, k)
+            end
+        end },
+    { name = "Snow flurry", group = "Christmas", badge = More.WINTER_VEIL, start = { size = 110, height = -60, count = 9, color = "ffd1edff", color2 = "ffeaf6ff" },
+        tip = "Snow whirls round and up the node. Shows three times the count.",
+        Build = function(frame, n, S)
+            local flakes = {}
+            for i = 1, n * 3 do
+                flakes[i] = { glow = Layer(frame, GLOW, 2), body = More.SmallFlake(frame), u = random(), speed = 0.16 + 0.1 * random(),
+                    angle = random() * 2 * pi, turn = 2.2 + random(), s = S * (0.06 + 0.05 * random()), wide = 0.06 * random() }
+            end
+            return { flakes = flakes }
+        end,
+        Draw = function(frame, p, S, _, c)
+            for _, m in ipairs(p.flakes) do
+                local u = (m.u + c * m.speed) % 1
+                local r = S * (0.22 + 0.3 * u + m.wide)
+                local x, y, depth = Ring(m.angle + c * m.turn, r, r * 0.28)
+                local k = More.InOut(u, 0.15, 0.3) * Seen(x, depth, S)
+                y = y + S * (-0.28 + 0.85 * u)
+                Put(frame, m.glow, x, y, m.s * 1.3, nil, 0.25 * k)
+                Put(frame, m.body, x, y, m.s * 0.62, nil, k)
+            end
+        end },
+    { name = "Frost wisp", group = "Christmas", badge = More.WINTER_VEIL, start = { size = 110, height = -60, count = 9, color = "ff8fd8ff", color2 = "ffe6f7ff" },
+        tip = "A snowflake circles the node and leaves a trail of small flakes. Doesn't use Count.",
+        Build = function(frame)
+            local trail = {}
+            for i = 1, 28 do trail[i] = { glow = Layer(frame, GLOW, 2), body = More.SmallFlake(frame), age = 2 } end
+            return { trail = trail, next = 1, drop = 0, star = Layer(frame, STAR4, 5, true),
+                head = { { body = Layer(frame, GLOW, 2) }, { body = Layer(frame, More.FLAKES[3], 4, false, "painted") } } }
+        end,
+        Draw = function(frame, p, S, elapsed, c)
+            local x, y, depth = Ring(c * 2 * pi / 3.4, 0.52 * S, 0.16 * S)
+            y = y + sin(c * 2.3) * 0.08 * S + 0.04 * S
+            local seen, near = Seen(x, depth, S), 0.8 + 0.2 * depth
+            p.drop = p.drop - elapsed
+            if p.drop <= 0 then
+                p.drop = 0.05
+                local m = p.trail[p.next]
+                m.x, m.y, m.age, m.seen = x, y, 0, seen
+                m.s, m.drift = S * (0.05 + 0.05 * random()), (random() - 0.5) * 0.08 * S
+                p.next = p.next % #p.trail + 1
+            end
+            for _, m in ipairs(p.trail) do
+                m.age = m.age + elapsed
+                local k = max(0, 1 - m.age / 1.3) * (m.seen or 0)
+                local mx, my, s = (m.x or 0) + (m.drift or 0) * m.age, (m.y or 0) - m.age ^ 2 * 0.1 * S, m.s or 0
+                Put(frame, m.glow, mx, my, s * 1.6, nil, 0.5 * k)
+                Put(frame, m.body, mx, my, s * 0.62, nil, k)
+            end
+            Put(frame, p.head[1].body, x, y, 0.46 * S * near, nil, 0.55 * seen)
+            p.head[2].body:SetRotation(c * 1.2)
+            Put(frame, p.head[2].body, x, y, 0.26 * S * near, nil, seen)
+            Put(frame, p.star, x, y, 0.16 * S, nil, 0.4 * seen)
+        end },
+    { name = "Chasing lights", group = "Christmas", badge = More.WINTER_VEIL, hues = true, start = { size = 110, height = -60, count = 9, color = "ffffffff" },
+        tip = "Colored lights run round the node. White keeps them red, green, gold and blue.",
+        Build = function(frame, n)
+            local lights = {}
+            for i = 1, min(20, max(6, n + 3)) do
+                local m = { glow = Layer(frame, GLOW, 2), body = Layer(frame, PICTURE, 2), core = Layer(frame, GLOW, 3, true) }
+                m.glow.hue = More.HUES[(i - 1) % #More.HUES + 1]
+                m.body.hue = m.glow.hue
+                lights[i] = m
+            end
+            return { lights = lights }
+        end,
+        Draw = function(frame, p, S, _, c)
+            local n = #p.lights
+            local head = (c * 5) % n
+            for i, m in ipairs(p.lights) do
+                local x, y, depth = Ring((i - 1) / n * 2 * pi + c * 0.25, 0.52 * S, 0.18 * S)
+                local lit = max(0, 1 - ((head - (i - 1)) % n) / (n * 0.45))
+                local seen = Seen(x, depth, S) * (0.85 + 0.15 * depth)
+                y = y + 0.02 * S
+                Put(frame, m.glow, x, y, S * (0.13 + 0.16 * lit), nil, (0.3 + 0.7 * lit) * seen)
+                Put(frame, m.body, x, y, S * (0.09 + 0.06 * lit), nil, (0.45 + 0.55 * lit) * seen)
+                Put(frame, m.core, x, y, S * 0.035, nil, (0.4 + 0.6 * lit) * seen)
+            end
+        end },
+    { name = "Holiday twinkle", group = "Christmas", badge = More.WINTER_VEIL, hues = true, start = { size = 100, height = -60, count = 9, color = "ffffffff" },
+        tip = "Sparkles that grow, drift up and fade. White keeps them red, green and gold.",
+        Build = function(frame, n, S)
+            local motes = Motes(frame, max(4, floor(n * 1.3 + 0.5)), PICTURE, true, More.HolidaySpawn, S)
+            for i, m in ipairs(motes) do m.body.hue = More.HUES[(i - 1) % 3 + 1] end
+            return { motes = motes }
+        end,
+        Draw = function(frame, p, S, elapsed)
+            Age(p.motes, elapsed, More.HolidaySpawn, S)
+            for _, m in ipairs(p.motes) do
+                local u = m.t / m.life
+                local k = m.t > 0 and Bell(u) or 0
+                PutSpark(frame, m, m.x, m.y + u * 0.18 * S, m.s * (0.3 + 0.7 * k), k)
+            end
+        end },
     { name = "Shooting stars", group = "Sparkles", maker = true, start = { size = 110, height = -60, count = 9, color = "ffffffff", color2 = "ffffe08a" },
         tip = "Stars streak over the node now and then. Higher count, more often.",
         Build = function(frame, n)
@@ -1069,6 +1223,8 @@ function More.StyleLook(kind, i)
 end
 
 local function Shade(texture, r, g, b)
+    local hue = texture.hue
+    if hue and r == 1 and g == 1 and b == 1 then return hue[1], hue[2], hue[3] end
     if texture.water then return r * 0.85, g * 0.92, b end
     if texture.light then return Lighter(r, g, b) end
     return r, g, b
@@ -1762,7 +1918,7 @@ local function ShowSparkles(namePlate, kind, unit, over)
     frame.rare = over and over.rare or name and ns.db.rareGlow and RARE[ns.NodeKey(name)] or nil
     frame.far = over and over.far or nil
     frame.lower = over and over.lower or name and LOWER[ns.NodeKey(name)] or nil
-    if fresh and name and ns.db.sparkleSound then
+    if fresh and name and ns.SparkleSound(kind) then
         local now = GetTime()
         if now - heardAt >= SOUND_APART and now - (heard[name] or -SOUND_AGAIN) >= SOUND_AGAIN then
             PlaySound(SPARKLE_SOUND, "SFX")

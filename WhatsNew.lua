@@ -51,6 +51,18 @@ end
 local ShowWhatsNew, ShowNotice
 do
     local WHATS_NEW = {
+        { version = "4.0.7",
+            { "New", {
+                { "Christmas sparkles.", "Five styles: Snowflakes, Snow flurry, Frost wisp, Chasing lights and Holiday twinkle. They're the tiles with a red border at the bottom of every sparkle's page, and in the Sparkle Maker" },
+                { "Sparkle sound for each sparkle.", "Every sparkle's page has its own Sparkle sound, so you can turn it off for corpses and keep it for ore. The one in Sparkle settings changes them all" },
+            } },
+            { "Changes", {
+                { "Mailboxes.", "They sparkle now with Other objects on" },
+            } },
+            { "Fixes", {
+                { "Mithril and other nodes in other languages.", "22 herb and ore names were missing, like one of Mithril's in German, so those nodes weren't remembered on your map" },
+            } },
+        },
         { version = "4.0.6",
             { "New", {
                 { "Far away sparkles (Beta).", "Off by default. A column of sparkles in the world where the next node arrow would point, so you see the next herb or ore from far away. It takes over your map pin and quest tracking while on. Turn it on under Compass and arrow" },

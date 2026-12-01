@@ -85,7 +85,7 @@ local TABS = {
     { key = "quests", name = "Quest objects", on = "Sparkles on quest objects", icon = "Interface\\Icons\\INV_Misc_Note_01",
         tip = "Sparkles on things you need for a quest." },
     { key = "others", name = "Other objects", on = "Sparkles on other objects", icon = "Interface\\Icons\\INV_Box_02",
-        tip = "Sparkles on anything else you can use. Not mailboxes, chairs or doors." },
+        tip = "Sparkles on anything else you can use, like mailboxes. Not chairs or doors." },
     { key = "bobber", name = "Fishing bobber", on = "Sparkles on your fishing bobber", icon = "Interface\\Icons\\Trade_Fishing",
         tip = "Sparkles on your bobber so it's easier to spot." },
     { key = "skinning", name = "Skinning", on = "Sparkles on skinnable corpses", icon = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01",
@@ -200,6 +200,7 @@ local function Set(what, value)
     end
     if GENERAL[what] then
         ns.db[what] = value
+        if what == "sparkleSound" then ns.SparkleSoundForAll() end
         Changed()
         if what == "gameIcons" or what == "townInteractOff" or what == "cultivation" then ns.Setup() end
         if what == "cultivation" then ns.CultivationRefresh() end
@@ -465,9 +466,38 @@ local function SecondHint(i, id)
     return "<Shift Click to add it as a second sparkle>"
 end
 
+-- A tile's border, gold while picked; a special style's is red, with its badge in the corner.
+local Mark = {}
+function Mark.Border(tile, lit, special)
+    tile.border:SetAtlas((lit or special) and "PetList-ButtonSelect" or "PetList-ButtonBackground")
+    local red = special and not lit
+    tile.border:SetDesaturated(red and true or false)
+    if red then tile.border:SetVertexColor(0.9, 0.12, 0.1) else tile.border:SetVertexColor(1, 1, 1) end
+end
+function Mark.Badge(tile, badge)
+    if badge and not tile.badge then
+        tile.badge = tile:CreateTexture(nil, "OVERLAY")
+        tile.badge:SetSize(20, 20)
+        tile.badge:SetPoint("TOPRIGHT", -5, -5)
+        tile.badgeEdge = tile:CreateTexture(nil, "ARTWORK")
+        tile.badgeEdge:SetColorTexture(0, 0, 0)
+        tile.badgeEdge:SetPoint("TOPLEFT", tile.badge, -1, 1)
+        tile.badgeEdge:SetPoint("BOTTOMRIGHT", tile.badge, 1, -1)
+    end
+    if badge then
+        tile.badge:SetTexture(badge[1])
+        tile.badge:SetTexCoord(unpack(badge, 2))
+    end
+    if tile.badge then
+        tile.badge:SetShown(badge ~= nil)
+        tile.badgeEdge:SetShown(badge ~= nil)
+    end
+end
+
 -- A style's tile: its name and a small preview of it; a click picks it.
 local function Tile(grid, i, style)
     local tile = PreviewTile(grid, style.name)
+    Mark.Badge(tile, style.badge)
     tile:SetScript("OnClick", function()
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
         if IsShiftKeyDown() then PickSecond(i) else PickStyle(i) end
@@ -576,17 +606,20 @@ local function Flash(box)
     C_Timer.After(FLASH_SECONDS, function() if flash.token == token then flash:Hide() end end)
 end
 
--- The style grid is as tall as the biggest tab's tiles need: None, its styles and the made sparkles, five a row.
+-- The style grid is as tall as the biggest tab's tiles need: None, its styles and the made
+-- sparkles, five a row, then the Christmas row. With five rows they are shorter, to fit the screen.
 local function GridHeight()
-    return floor((window.mostTiles + #ns.MadeList() + 4) / 5) * 80 - 4
+    local rows = floor((window.mostTiles + #ns.MadeList() + 4) / 5) + 1
+    window.rowStep = rows > 4 and 66 or 80
+    return rows * window.rowStep - 4
 end
 
 local function Build()
     local most = 0
     for _, tab in ipairs(TABS) do
         local n = 0
-        for i in ipairs(ns.SPARKLE_STYLES) do
-            if ns.StyleFits(i, tab.key) then n = n + 1 end
+        for i, style in ipairs(ns.SPARKLE_STYLES) do
+            if ns.StyleFits(i, tab.key) and not style.badge then n = n + 1 end
         end
         most = max(most, n + 1)
     end
@@ -896,7 +929,9 @@ local function Build()
     grid:SetSize(428, gridHeight)
     window.grid, window.tiles, window.madeTiles = grid, {}, {}
     window.none = NoneTile(grid)
-    for i, style in ipairs(ns.SPARKLE_STYLES) do window.tiles[i] = Tile(grid, i, style) end
+    for i, style in ipairs(ns.SPARKLE_STYLES) do
+        if not style.maker then window.tiles[i] = Tile(grid, i, style) end
+    end
 
     -- The rest of the look.
     local panel = New("Frame", window.Inset)
@@ -976,6 +1011,13 @@ local function Build()
         "How many sparkles show at once. Some styles don't use it.", true)
     window.nodeGlow = Checkbox(outer, -222, "Glow around the node", "glow",
         "A soft glow around the node in the sparkles' first color, under any style.")
+    local sound = Checkbox(outer, -222, "Sparkle sound", "sound", "Plays a soft sound when one of these starts sparkling.")
+    for _, part in ipairs({ sound.label, sound.hover }) do -- (beside the glow's)
+        part:SetPoint("LEFT", outer, "TOPLEFT", RIGHT_COLUMN, -222)
+    end
+    sound.hover:SetWidth(100)
+    sound:SetPoint("LEFT", outer, "TOPLEFT", RIGHT_COLUMN + 104, -222)
+    window.sound = sound
 
     -- The settings page: for all sparkles, under headers.
     window.look, window.preview = { grid, outer, window.kindTitle, window.kindAbout }, preview
@@ -1053,7 +1095,7 @@ local function Build()
         "Sparkles fade while you gather so you can see the node."))
     Header(-302, "Extras")
     window.sparkleSound = At(Checkbox(general, -332, "Sparkle sound", "sparkleSound",
-        "Plays a soft sound when something near you starts sparkling."))
+        "Plays a soft sound when something near you starts sparkling. Each kind's page has its own."))
     window.townInteractOff = At(Checkbox(general, -332, "Interact Key off in towns (Beta)", "townInteractOff",
         "Turns the game's Interact Key off while you're in a town or inn, so it doesn't pick the NPCs there. Nothing sparkles in town then."), RIGHT_COLUMN)
     window.myProfessions = At(Checkbox(general, -364, "Only for my professions", "myProfessions",
@@ -1408,7 +1450,13 @@ local function PickLayer(choice)
         local look = LayerLook(sparkle, layer)
         if not look then return end
         if (layer > ns.MADE_MAX_PARTS) == isStyle then
-            if isStyle then look.style = ns.SPARKLE_STYLES[choice].name else look.file, look.display = choice.file, choice.display end
+            if not isStyle then
+                look.file, look.display = choice.file, choice.display
+                return
+            end
+            local style = ns.SPARKLE_STYLES[choice]
+            look.style = style.name
+            if style.hues then look.color, look.color2 = style.start.color, style.start.color end -- (its own colors, not the last style's)
             return
         end
         local new = { size = look.size, height = look.height, x = look.x, alpha = look.alpha, anim = look.anim, animSpeed = look.animSpeed }
@@ -1570,8 +1618,8 @@ local function ToggleHidden(layer)
     Refresh()
 end
 
--- A layer's chip in the strip under the sparkle: its icon (an effect's, or a style's first
--- color), name and kind, an eye that hides it on the preview, and a cross that takes it out.
+-- A layer's chip in the strip under the sparkle: its icon (an effect's, a style's first
+-- color, or its badge), name and kind, an eye that hides it on the preview, and a cross that takes it out.
 local function LayerRow(page)
     local row = New("Button", page)
     row.selected = row:CreateTexture(nil, "BACKGROUND")
@@ -2372,7 +2420,7 @@ local function PlaceGallery(page, look, isStyle, y)
             tab:Show()
             LitTab(tab, set[2][i] == window.galleryGroup)
             At(tab, x, y)
-            x = x + tab:GetWidth() + 12
+            x = x + tab:GetWidth() + 8 -- (nine in a row)
         end
     end
     y = y - 18
@@ -2388,14 +2436,17 @@ local function PlaceGallery(page, look, isStyle, y)
             tile:ClearAllPoints()
             tile:SetPoint("TOPLEFT", page, "TOPLEFT", ((i - 1) % 4) * TILE_STEP, y - floor((i - 1) / 4) * (TILE_HEIGHT + 4))
             tile.choice = item
+            local badge = styles and ns.SPARKLE_STYLES[item].badge or nil
+            Mark.Badge(tile, badge)
             local on = first + i == picked
-            tile.border:SetAtlas(on and "PetList-ButtonSelect" or "PetList-ButtonBackground")
+            Mark.Border(tile, on, badge)
             tile.name:SetFontObject(on and GameFontHighlightSmall or GameFontNormalSmall)
             if styles then
                 local each = ns.SPARKLE_STYLES[item]
+                local own = not isStyle or each.hues and item ~= style
                 tile.title, tile.tip = each.name, each.tip
                 ns.ShowSparkles(tile.anchor, kind, nil, { style = item, size = 46, height = 0, count = 9,
-                    color = isStyle and look.color or each.start.color, color2 = isStyle and look.color2 or each.start.color2 })
+                    color = own and each.start.color or look.color, color2 = own and each.start.color2 or not own and look.color2 or nil })
             else
                 tile.title, tile.tip = item.name, item.group
                 ns.ShowSparkles(tile.anchor, kind, nil, { made = { effects = { { file = item.file, display = item.display } } }, fit = 50, height = 0 })
@@ -2447,11 +2498,19 @@ function RefreshMaker()
             if isEffect then
                 effects = effects + 1
                 row.icon:SetTexture(EFFECT_ICON)
+                row.icon:SetTexCoord(0, 1, 0, 1)
                 row.icon:SetVertexColor(1, 1, 1)
             else
                 styles = styles + 1
-                row.icon:SetTexture(STAR)
-                row.icon:SetVertexColor(ns.SparkleRGB(entry.look.color))
+                local badge = style and style.badge
+                row.icon:SetTexture(badge and badge[1] or STAR)
+                if badge then
+                    row.icon:SetTexCoord(unpack(badge, 2))
+                    row.icon:SetVertexColor(1, 1, 1)
+                else
+                    row.icon:SetTexCoord(0, 1, 0, 1)
+                    row.icon:SetVertexColor(ns.SparkleRGB(entry.look.color))
+                end
             end
             local picked, off = entry == shown, hidden[entry.layer] == true
             row.selected:SetShown(picked)
@@ -2714,7 +2773,9 @@ function Refresh()
     window.reachLook:SetChecked(ns.db.reachLook)
     window.combatHide:SetChecked(ns.db.combatHide)
     window.instanceHide:SetChecked(ns.db.instanceHide)
-    window.sparkleSound:SetChecked(ns.db.sparkleSound)
+    local sounds = true
+    for _, k in ipairs(ns.KINDS) do sounds = sounds and ns.SparkleSound(k) end
+    window.sparkleSound:SetChecked(sounds)
     window.gatherDim:SetChecked(ns.db.gatherDim)
     window.grayTooHard:SetChecked(ns.db.grayTooHard)
     window.skillColors:SetChecked(ns.db.skillColors)
@@ -2746,6 +2807,7 @@ function Refresh()
     window.height:SetValue(ns.SparkleLook(kind, "height"))
     window.count:SetValue(ns.SparkleLook(kind, "count"))
     window.nodeGlow:SetChecked(ns.SparkleLook(kind, "glow") == true)
+    window.sound:SetChecked(ns.SparkleSound(kind))
     if isMaker then RefreshMaker() end
     WarnMaker(isMaker)
     window.refreshing = nil
@@ -2759,23 +2821,24 @@ function Refresh()
     end
     local chosen = on and not made and ns.SparkleLook(kind, "style")
     local also, alsoMade = on and ns.SparkleLook(kind, "style2"), on and ns.FindMade(ns.SparkleLook(kind, "made2")) -- (the second ones, lit too)
-    window.none.border:SetAtlas(on and "PetList-ButtonBackground" or "PetList-ButtonSelect")
-    window.none.name:SetFontObject(on and GameFontNormalSmall or GameFontHighlightSmall)
-    window.none:SetPoint("TOPLEFT", 0, 0)
+    local at = 0 -- five across: None, the styles for every kind, then the tab's own
+    local function Place(tile, lit, special)
+        tile:SetHeight(window.rowStep - 4)
+        tile:SetPoint("TOPLEFT", (at % 5) * 86, -floor(at / 5) * window.rowStep)
+        at = at + 1
+        Mark.Border(tile, lit, special)
+        tile.name:SetFontObject(lit and GameFontHighlightSmall or GameFontNormalSmall)
+    end
+    Place(window.none, not on)
     window.none:SetShown(not isGeneral)
-    local at = 1 -- five across: None, the styles for every kind, then the tab's own
-    for pass = 1, 2 do
+    local function PlaceStyles(pass)
         for i, tile in ipairs(window.tiles) do
             local style = ns.SPARKLE_STYLES[i]
-            if (style.only == nil) == (pass == 1) then
+            if (style.badge and 3 or style.only and 2 or 1) == pass then
                 local fits = ns.StyleFits(i, tab.key)
                 tile:SetShown(fits)
                 if fits then
-                    tile:SetPoint("TOPLEFT", (at % 5) * 86, -floor(at / 5) * 80)
-                    at = at + 1
-                    local lit = i == chosen or i == also
-                    tile.border:SetAtlas(lit and "PetList-ButtonSelect" or "PetList-ButtonBackground")
-                    tile.name:SetFontObject(lit and GameFontHighlightSmall or GameFontNormalSmall)
+                    Place(tile, i == chosen or i == also, style.badge)
                     local look = LookOf(kind, i) -- what a click on it gives
                     ns.ShowSparkles(tile.anchor, kind, nil, { style = i, size = 46, height = 0, count = math.min(look.count, 9),
                         color = look.color, color2 = look.color2 })
@@ -2783,6 +2846,8 @@ function Refresh()
             end
         end
     end
+    PlaceStyles(1)
+    PlaceStyles(2)
     -- Then the Sparkle Maker's sparkles.
     local list = ns.MadeList()
     for i, sparkle in ipairs(list) do
@@ -2790,15 +2855,13 @@ function Refresh()
         window.madeTiles[i] = tile
         tile.id, tile.title = sparkle.id, tostring(sparkle.name)
         tile.name:SetText(tile.title)
-        tile:SetPoint("TOPLEFT", (at % 5) * 86, -floor(at / 5) * 80)
-        at = at + 1
-        local picked = on and (made == sparkle or alsoMade == sparkle)
-        tile.border:SetAtlas(picked and "PetList-ButtonSelect" or "PetList-ButtonBackground")
-        tile.name:SetFontObject(picked and GameFontHighlightSmall or GameFontNormalSmall)
+        Place(tile, on and (made == sparkle or alsoMade == sparkle))
         tile:SetShown(not isGeneral and not isMaker)
         ns.ShowSparkles(tile.anchor, kind, nil, { made = sparkle, fit = 46, height = 0 })
     end
     for i = #list + 1, #window.madeTiles do window.madeTiles[i]:Hide() end
+    at = floor((at + 4) / 5) * 5 -- the Christmas ones: a row of their own
+    PlaceStyles(3)
     local node = NODES[kind][window.node[kind] or 1]
     local example = EXAMPLES[window.example]
     window.previewLower = ns.SPARKLE_LOWER[node[1]:lower()]

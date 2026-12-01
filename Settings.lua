@@ -319,7 +319,7 @@ local function RegisterSettings()
             "Tauren: the Cultivation icon over a herb you can cultivate now. Works without herb sparkles and without Herbalism. Like sparkles, it turns on the game's Interact Key.",
             CultivationChanged)
         Checkbox("rareGlow", "Rare nodes stand out", "A gold glow on rare herbs and ore like Black Lotus and Truesilver.", LookChanged)
-        Checkbox("sparkleSound", "Sparkle sound", "Plays a soft sound when something near you starts sparkling.", LookChanged)
+        Checkbox("sparkleSound", "Sparkle sound", "Plays a soft sound when something near you starts sparkling.", ns.SparkleSoundForAll)
         Checkbox("gatherDim", "Dim while gathering", "Sparkles fade while you gather so you can see the node.", LookChanged)
         local finishes = {}
         for i, finish in ipairs(ns.HARVESTS) do finishes[i] = finish.name end
