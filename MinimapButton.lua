@@ -1,7 +1,7 @@
 -- NodeSight's minimap button (LibDBIcon, from Libs): left click opens NodeSight's window on
 -- its settings, Shift left click on the sparkles, Ctrl left click turns Collecting on or off,
--- right click turns every kind of sparkle on or off, Shift right click switching between herbs and ore. Its place is saved with
--- the settings.
+-- right click turns every kind of sparkle on or off, Shift right click switching between herbs and ore, Ctrl right
+-- click unlocks or locks the next node arrow (while it's on). Its place is saved with the settings.
 -- It never opens Options: Blizzard opens that window inside the caller's code, so the
 -- window manager would run tainted and later break Edit Mode. Our own windows are fine.
 
@@ -42,6 +42,7 @@ local function Tooltip(tooltip)
     tooltip:AddLine(" ")
     Hint(tooltip, "Right Click", AllOn() and "Turn Sparkles Off" or "Turn Sparkles On")
     Hint(tooltip, "Shift Right Click", ns.db.switchFinders and "Turn Herb/Ore Switch Off" or "Turn Herb/Ore Switch On")
+    if ns.db.nodeArrow then Hint(tooltip, "Ctrl Right Click", ns.ArrowUnlocked() and "Lock Arrow" or "Unlock Arrow") end
 end
 
 -- The tooltip shown over the button is redrawn after a click changes it.
@@ -82,7 +83,9 @@ end
 
 local function Clicked(frame, button)
     if button == "RightButton" then
-        if IsShiftKeyDown() then ToggleSwitch() else ToggleAll() end
+        if IsControlKeyDown() then
+            if ns.db.nodeArrow then ns.ToggleArrowLock() end
+        elseif IsShiftKeyDown() then ToggleSwitch() else ToggleAll() end
         return Retooltip(frame)
     end
     if IsControlKeyDown() then

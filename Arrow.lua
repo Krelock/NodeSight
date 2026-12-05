@@ -2,7 +2,8 @@
 -- herb or ore you can gather (Collecting's places and GatherMate2's), with the yards under
 -- it. Once you are within 15 yards of a place it is skipped for two minutes and the arrow goes
 -- on to the next. Nothing is worked out while you stand still and don't turn. While the
--- Collecting page is open it can be dragged.
+-- Compass and arrow page is open, or after Ctrl Right Click on the minimap button, it can be
+-- dragged. Skill colored ring puts the symbol in a ring of its skill color.
 --
 -- Sections: Picking, Drawing, Moving, Settings.
 
@@ -149,6 +150,10 @@ local function Draw()
     if symbol.key ~= key or symbol.version ~= version then -- (a new place, look or skill level)
         local look = C.CurrentLook()
         look.size, look.alpha = SYMBOL, 1
+        if ns.db.nodeArrowSkill then -- a ring in the skill color, whatever the map uses
+            if look.shape < 3 then look.shape = 3 end -- (the gold ring)
+            look.skill = 2 -- (the colored ring)
+        end
         if symbol.shape ~= look.shape or symbol.size ~= look.size then C.ApplyShape(symbol, look) end
         C.ApplyLook(symbol, key, target.kind, look)
         symbol.key, symbol.version = key, version
@@ -210,14 +215,28 @@ end
 -- Moving
 ---------------------------------------------------------------------------
 
-function ns.ArrowMovable(on)
-    moving = on == true
+-- Movable while the Compass and arrow page is open, or unlocked from the minimap button.
+local pageOpen, unlocked = false, false
+local function Movable()
+    moving = pageOpen or unlocked
     if not frame then return end
     frame:SetMovable(moving)
     frame:EnableMouse(moving)
     hint:SetShown(moving)
     last.drawn = nil
 end
+
+function ns.ArrowMovable(on)
+    pageOpen = on == true
+    Movable()
+end
+
+function ns.ToggleArrowLock()
+    unlocked = not unlocked
+    Movable()
+end
+
+function ns.ArrowUnlocked() return unlocked end
 
 ---------------------------------------------------------------------------
 -- Settings
@@ -236,8 +255,9 @@ function ns.ArrowChanged()
     if broken then return end
     if not frame then
         Make()
-        ns.ArrowMovable(moving)
+        Movable()
     end
+    symbol.version = nil -- (the look is set again: Skill colored ring may have changed)
     -- The size: the art scaled, the frame (what is dragged and placed) as big as it shows.
     local scale = db.nodeArrowSize / 100
     frame:SetSize(SIZE * scale, SIZE * scale)

@@ -377,10 +377,10 @@ end
 -- Whether to switch to kind now; each check says why not.
 function ns.SwitchReady(kind)
     if switch.stoppedUntil and GetTime() < switch.stoppedUntil then return false end -- after two failed switches
-    -- In combat (a switch costs a global cooldown) or not moving on your own (a secret counts as standing).
-    if InCombatLockdown() or not Moving() then return false end
+    if not Moving() then return false end -- not moving on your own (a secret counts as standing)
     if not Allowed() then return false end -- not on for this area, or not mounted if only while mounted
     local db = ns.db
+    if db.switchPauseCombat and InCombatLockdown() then return false end -- a switch costs a global cooldown
     if db.switchPauseBusy and Busy() then return false end -- casting, looting or something on the cursor
     if db.switchPauseStealth and IsSet(IsStealthed()) then return false end -- stealthed
     if db.switchPauseFalling and IsSet(IsFalling()) then return false end -- in the air

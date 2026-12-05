@@ -51,6 +51,17 @@ end
 local ShowWhatsNew, ShowNotice
 do
     local WHATS_NEW = {
+        { version = "4.0.8",
+            { "New", {
+                { "In combat.", "A new pause on the Herb/Ore Switch page. Untick it and the switch keeps going in a fight. A nearby enemy you target still pauses it" },
+                { "Unlock the arrow from the minimap button.", "Ctrl Right Click to drag the next node arrow without opening the settings, and again to lock it" },
+                { "Hide behind walls (Beta).", "Sparkles fade out while the game dims the node's nameplate for being out of sight, like behind a wall. In Sparkle settings, under When to hide" },
+                { "Skill colored ring.", "The node in the next node arrow gets a ring in its skill-up color, like on the map. On the Compass and arrow page" },
+            } },
+            { "Fixes", {
+                { "Mailboxes (quick fix).", "A Mailboxes checkbox on the Other objects page, on by default. Untick it to stop mailboxes sparkling. Other objects will get a better fix later" },
+            } },
+        },
         { version = "4.0.7",
             { "New", {
                 { "Christmas sparkles.", "Five styles: Snowflakes, Snow flurry, Frost wisp, Chasing lights and Holiday twinkle. They're the tiles with a red border at the bottom of every sparkle's page, and in the Sparkle Maker" },

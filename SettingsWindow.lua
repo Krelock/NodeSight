@@ -53,6 +53,7 @@ end
 AFTER.nodeArrow = function() ns.ArrowChanged() end
 AFTER.nodeArrowSize = AFTER.nodeArrow
 AFTER.nodeArrowRange = AFTER.nodeArrow
+AFTER.nodeArrowSkill = AFTER.nodeArrow
 AFTER.farSparkles = function() ns.FarSparklesChanged() end
 AFTER.collectGatherMate = function() ns.RereadNodePins() end
 AFTER.collectSpawns = AFTER.collectGatherMate
@@ -347,6 +348,8 @@ local function SwitchColumns(column, right, page)
     column = right
     column.top = -82 -- (under the box)
     Header(column, "Pauses")
+    Checkbox(column, "switchPauseCombat", "In combat",
+        "Switching pauses while you're in combat. Each switch costs a global cooldown.")
     Checkbox(column, "switchPauseBusy", "While busy",
         "Switching pauses while you cast, gather or loot, and while a spell waits for a target or something is on your cursor.")
     Slider(column, "switchEnemyYards", "Enemy targeted within", 0, 60, 1,
@@ -525,6 +528,8 @@ local function CompassColumns(column, other, page)
         function() return ns.db.nodeArrow or ns.db.farSparkles end, true)
     local arrowSize = ns.COLLECT_RANGES.nodeArrowSize
     Needs(Slider(other, "nodeArrowSize", "Size", arrowSize[1], arrowSize[2], arrowSize[3], "How big the arrow is.", Percent100), On("nodeArrow"), true)
+    Needs(Checkbox(other, "nodeArrowSkill", "Skill colored ring",
+        "Puts a ring around the node in the color of your skill-up chance, as on the map."), On("nodeArrow"), true)
     Header(other, "Far away sparkles (Beta)")
     Checkbox(other, "farSparkles", "Show", "A column of sparkles in the world where the arrow would point, within its range. "
         .. RED_FONT_COLOR:WrapTextInColorCode(ns.FAR_WARNING))
