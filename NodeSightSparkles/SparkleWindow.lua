@@ -70,9 +70,10 @@ local SETS = {
 }
 
 -- Settings for all sparkles (the General tab), saved under these keys.
-local GENERAL = { gameIcons = true, brightness = true, reachLook = true, combatHide = true, instanceHide = true,
+local GENERAL = { gameIcons = true, brightness = true, reachLook = true, combatHide = true, instanceHide = true, wallHide = true,
     harvest = true, grayTooHard = true, myProfessions = true, cultivation = true, rareGlow = true, sparkleSound = true,
-    gatherDim = true, minimapButton = true, townInteractOff = true, stoneBackground = true, skillColors = true }
+    gatherDim = true, minimapButton = true, townInteractOff = true, stoneBackground = true, skillColors = true,
+    mailboxes = true }
 
 -- The list's sparkle entries: each kind (its name, what it sparkles on and its icon), then the settings.
 local TABS = {
@@ -1018,6 +1019,16 @@ local function Build()
     sound.hover:SetWidth(100)
     sound:SetPoint("LEFT", outer, "TOPLEFT", RIGHT_COLUMN + 104, -222)
     window.sound = sound
+    -- Other objects only: mailboxes in or out, beside Defaults.
+    local mail = New("Frame", outer)
+    mail:SetAllPoints()
+    local mailBox = Checkbox(mail, 0, "Mailboxes", "mailboxes", "Sparkles on mailboxes too. Untick to leave them out.")
+    for _, part in ipairs({ mailBox.label, mailBox.hover }) do
+        part:SetPoint("LEFT", mail, "TOPLEFT", RIGHT_COLUMN, 0)
+    end
+    mailBox.hover:SetWidth(100)
+    mailBox:SetPoint("LEFT", mail, "TOPLEFT", RIGHT_COLUMN + 104, 0)
+    window.mailboxes, window.mailRow = mailBox, mail
 
     -- The settings page: for all sparkles, under headers.
     window.look, window.preview = { grid, outer, window.kindTitle, window.kindAbout }, preview
@@ -1093,6 +1104,8 @@ local function Build()
         "No sparkles in dungeons and raids."), RIGHT_COLUMN)
     window.gatherDim = At(Checkbox(general, -264, "Dim while gathering", "gatherDim",
         "Sparkles fade while you gather so you can see the node."))
+    window.wallHide = At(Checkbox(general, -264, "Hide behind walls (Beta)", "wallHide",
+        "Sparkles fade out while the game dims the node's nameplate for being out of sight, like behind a wall."), RIGHT_COLUMN)
     Header(-302, "Extras")
     window.sparkleSound = At(Checkbox(general, -332, "Sparkle sound", "sparkleSound",
         "Plays a soft sound when something near you starts sparkling. Each kind's page has its own."))
@@ -2773,6 +2786,7 @@ function Refresh()
     window.reachLook:SetChecked(ns.db.reachLook)
     window.combatHide:SetChecked(ns.db.combatHide)
     window.instanceHide:SetChecked(ns.db.instanceHide)
+    window.wallHide:SetChecked(ns.db.wallHide)
     local sounds = true
     for _, k in ipairs(ns.KINDS) do sounds = sounds and ns.SparkleSound(k) end
     window.sparkleSound:SetChecked(sounds)
@@ -2808,6 +2822,8 @@ function Refresh()
     window.count:SetValue(ns.SparkleLook(kind, "count"))
     window.nodeGlow:SetChecked(ns.SparkleLook(kind, "glow") == true)
     window.sound:SetChecked(ns.SparkleSound(kind))
+    window.mailRow:SetShown(kind == "others")
+    window.mailboxes:SetChecked(ns.db.mailboxes == true)
     if isMaker then RefreshMaker() end
     WarnMaker(isMaker)
     window.refreshing = nil

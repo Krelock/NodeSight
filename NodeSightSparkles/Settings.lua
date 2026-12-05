@@ -80,6 +80,9 @@ local function RegisterSettings(nodeSightOn)
         local function CultivationChanged() SparklesChanged() ns.CultivationRefresh() end
         for _, tab in ipairs(ns.SPARKLE_TABS) do
             if tab.on then Checkbox(tab.key, tab.on, tab.tip .. ns.SPARKLE_NEEDS, SparklesChanged) end
+            if tab.key == "others" then
+                Checkbox("mailboxes", "Sparkles on mailboxes", "With Sparkles on other objects: mailboxes too. Untick to leave them out.", LookChanged)
+            end
         end
         Checkbox("gameIcons", "Keep the game's icons", "Keeps the game's own icon over things you can interact with.", SparklesChanged)
         Checkbox("townInteractOff", "Interact Key off in towns (Beta)", "Turns the game's Interact Key off while you're in a town or inn, so it doesn't pick the NPCs there. Nothing sparkles in town then.", SparklesChanged)
@@ -87,6 +90,7 @@ local function RegisterSettings(nodeSightOn)
         Checkbox("reachLook", "Dimmer out of reach", "Dimmer when it's too far to gather. Flashes when you get in range.", LookChanged)
         Checkbox("combatHide", "Hide in combat", "No sparkles while you're in combat.", LookChanged)
         Checkbox("instanceHide", "Hide in instances", "No sparkles in dungeons and raids.", LookChanged)
+        Checkbox("wallHide", "Hide behind walls (Beta)", "Sparkles fade out while the game dims the node's nameplate for being out of sight, like behind a wall.", LookChanged)
         Checkbox("grayTooHard", "Gray when your skill is too low", "Herbs and ore your skill is too low for sparkle gray.", LookChanged)
         Checkbox("skillColors", "Skill colors",
             "Herbs and ore sparkle orange, yellow, green or gray by your chance of a skill-up, and red when your skill is too low.", LookChanged)

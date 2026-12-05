@@ -173,7 +173,7 @@ local function HasName(name, a, b)
 end
 
 -- "herbs", "ore", "skinning", "loot" (the loot cursor: a corpse to loot, or a chest),
--- "quests", "others", or "plain" (never sparkles: guild vault, chairs, doors).
+-- "quests", "mail" (a mailbox), "others", or "plain" (never sparkles: guild vault, chairs, doors).
 -- A hidden icon counts as "others".
 local function Kind(icon)
     if not icon:IsShown() then return "others" end
@@ -185,6 +185,7 @@ local function Kind(icon)
     if HasName(texture, "buy") or HasName(atlas, "buy") then return "plain" end
     if HasName(texture, "questinteract") or HasName(atlas, "questinteract") then return "quests" end
     if HasName(texture, "interact") or HasName(atlas, "interact") then return "plain" end
+    if HasName(texture, "mail") or HasName(atlas, "mail") then return "mail" end
     return "others"
 end
 
@@ -1643,12 +1644,29 @@ local function Brightness() return (ns.db.brightness or 100) / 100 end
 local function FrameAlpha(frame, own)
     local alpha = Brightness() * frame.fade * (1 - GATHER_DIM * frame.gather) * (not own and frame.harvestAlpha or 1)
     if ns.db.reachLook then alpha = alpha * (REACH_DIM + (1 - REACH_DIM) * frame.reach) end
+    if ns.db.wallHide and frame.wall then alpha = alpha * (1 - frame.wall) end
     return alpha
 end
 
 local function Toward(value, goal, step)
     if value < goal then return min(goal, value + step) end
     return max(goal, value - step)
+end
+
+-- Behind a wall: the game dims a nameplate it can't see by nameplateOccludedAlphaMult (distance
+-- dims it less), so a plate at that alpha or under counts as behind one. No other way to tell.
+local WALL_FADE = 0.25 -- seconds
+local function Walled(frame)
+    if frame.over then return false end -- (the window's preview)
+    local mult = tonumber(C_CVar.GetCVar("nameplateOccludedAlphaMult"))
+    if not mult or mult >= 0.95 then return false end -- (no dimming to go by)
+    local alpha = frame.plate:GetAlpha()
+    if issecretvalue(alpha) or type(alpha) ~= "number" then return false end
+    return alpha <= mult + 0.01
+end
+
+local function UpdateWall(frame, elapsed)
+    frame.wall = Toward(frame.wall or 0, Walled(frame) and 1 or 0, elapsed / WALL_FADE)
 end
 
 local function UpdateReach(frame, elapsed)
@@ -1768,6 +1786,7 @@ local function Animate(frame, elapsed)
         secondDraw(second, second.parts[second.style.name], FrameLook(second, "size"), elapsed, second.clock)
     end
     if ns.db.reachLook then UpdateReach(frame, elapsed) end
+    if ns.db.wallHide then UpdateWall(frame, elapsed) end
     local gatherGoal = frame.gathering and ns.db.gatherDim and 1 or 0
     frame.fade = Toward(frame.fade, frame.leaving and 0 or 1, elapsed / (frame.leaving and FADE_TIME or APPEAR_TIME))
     frame.gather = Toward(frame.gather, gatherGoal, elapsed / FADE_TIME)
@@ -1796,7 +1815,7 @@ local function Animate(frame, elapsed)
     end
     frame:SetAlpha(FrameAlpha(frame))
     if frame.leaving and frame.fade == 0 then return Recycle(frame) end
-    if not (style.Draw or secondDraw or ns.db.reachLook or frame.glowing or frame.burstAge or frame.leaving
+    if not (style.Draw or secondDraw or ns.db.reachLook or ns.db.wallHide or frame.glowing or frame.burstAge or frame.leaving
         or frame.harvestAge or (frame.castDone and not frame.harvested) or frame.backAt or frame.fade < 1 or frame.gather ~= gatherGoal) then
         frame:SetScript("OnUpdate", nil)
     end
@@ -2252,7 +2271,7 @@ end)
 local function SparkleKind(unit, icon)
     local kind, read = ObjectKind(unit, icon)
     if kind == "loot" then kind = "others" end -- (an object to loot: a chest is told by its name)
-    if kind == "plain" or kind == "others" then
+    if kind == "plain" or kind == "others" or kind == "mail" then
         if ns.db.bobber and IsBobber(unit) then return "bobber" end
         local name = UnitName(unit)
         if issecretvalue(name) or type(name) ~= "string" then return kind end
@@ -2360,8 +2379,10 @@ local function Update(unit)
         CultivationIcon(namePlate, unit, kind, hide)
         -- The game shows the icon only on the interact target: a herb or ore that stops
         -- being it fades out, not taken for an other object.
+        if kind == "others" and known[namePlate] == "mail" then kind = "mail" end -- (still the mailbox)
         if kind == "others" and known[namePlate] then return HideSparkles(namePlate, true) end
         if kind ~= "others" then known[namePlate] = kind end
+        if kind == "mail" then kind = ns.db.mailboxes and "others" or "plain" end
         if kind == "loot" and looted[namePlate] then return HideSparkles(namePlate, true) end
         if Mine(kind) and not hide then ShowSparkles(namePlate, kind, unit) else HideSparkles(namePlate, true) end
     else
