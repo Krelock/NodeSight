@@ -1653,16 +1653,19 @@ local function Toward(value, goal, step)
     return max(goal, value - step)
 end
 
--- Behind a wall: the game dims a nameplate it can't see by nameplateOccludedAlphaMult (distance
--- dims it less), so a plate at that alpha or under counts as behind one. No other way to tell.
+-- Behind a wall: the game dims a nameplate it can't see by nameplateOccludedAlphaMult, but not
+-- under nameplateMinAlpha (0.4 and 0.6 by default: such a plate sits at 0.6). Nodes in reach are
+-- too close for the distance dimming, so a plate at that alpha or under counts as behind one.
 local WALL_FADE = 0.25 -- seconds
 local function Walled(frame)
     if frame.over then return false end -- (the window's preview)
     local mult = tonumber(C_CVar.GetCVar("nameplateOccludedAlphaMult"))
-    if not mult or mult >= 0.95 then return false end -- (no dimming to go by)
+    if not mult then return false end
+    local level = max(mult, tonumber(C_CVar.GetCVar("nameplateMinAlpha")) or 0)
+    if level >= 0.95 then return false end -- (no dimming to go by)
     local alpha = frame.plate:GetAlpha()
     if issecretvalue(alpha) or type(alpha) ~= "number" then return false end
-    return alpha <= mult + 0.01
+    return alpha <= level + 0.01
 end
 
 local function UpdateWall(frame, elapsed)
