@@ -173,6 +173,7 @@ local function Finders()
         finderCount = nil
         on, off, active = nil, nil, 0
         local unsure = false -- an entry the game kept secret: not remembered
+        local found = 0
         for index = 1, count do
             local info = C_Minimap.GetTrackingInfo(index)
             if issecretvalue(info) then return nil end
@@ -180,6 +181,7 @@ local function Finders()
             local shows = info and not issecretvalue(info.spellID) and FINDERS[info.spellID]
             if shows then -- (not Find Treasure or creature tracking)
                 finderAt[index] = shows
+                found = found + 1
                 if issecretvalue(info.active) then return nil end
                 if info.active then
                     on, active = shows, active + 1
@@ -188,7 +190,9 @@ local function Finders()
                 end
             end
         end
-        if not unsure then finderCount = count end
+        -- Remembered only with both finders seen: at a loading screen the list can be
+        -- unreadable for a moment, and a list as long would keep that for good.
+        if not unsure and found == 2 then finderCount = count end
     end
     if active ~= 1 then return nil end
     return on, off

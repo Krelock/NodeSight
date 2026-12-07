@@ -1,6 +1,6 @@
 -- NodeSight's minimap button (LibDBIcon, from Libs): left click opens NodeSight's window on
 -- its settings, Shift left click on the sparkles, Ctrl left click turns Collecting on or off,
--- right click turns every kind of sparkle on or off, Shift right click switching between herbs and ore, Ctrl right
+-- right click turns the sparkles off and back on, Shift right click switching between herbs and ore, Ctrl right
 -- click unlocks or locks the next node arrow (while it's on). Its place is saved with the settings.
 -- It never opens Options: Blizzard opens that window inside the caller's code, so the
 -- window manager would run tainted and later break Edit Mode. Our own windows are fine.
@@ -12,11 +12,11 @@ local ipairs = ipairs
 local NAME = "NodeSight"
 local ICON = "Interface\\AddOns\\NodeSight\\logo"
 
-local function AllOn()
+local function AnyOn()
     for _, kind in ipairs(ns.KINDS) do
-        if not ns.db[kind] then return false end
+        if ns.db[kind] then return true end
     end
-    return true
+    return false
 end
 
 -- A click and what it does: the click in gold, the action in white.
@@ -40,7 +40,7 @@ local function Tooltip(tooltip)
     end
     Hint(tooltip, "Ctrl Left Click", ns.CollectingOn() and "Turn Collecting Off" or "Turn Collecting On")
     tooltip:AddLine(" ")
-    Hint(tooltip, "Right Click", AllOn() and "Turn Sparkles Off" or "Turn Sparkles On")
+    Hint(tooltip, "Right Click", AnyOn() and "Turn Sparkles Off" or "Turn Sparkles On")
     Hint(tooltip, "Shift Right Click", ns.db.switchFinders and "Turn Herb/Ore Switch Off" or "Turn Herb/Ore Switch On")
     if ns.db.nodeArrow then Hint(tooltip, "Ctrl Right Click", ns.ArrowUnlocked() and "Lock Arrow" or "Unlock Arrow") end
 end
@@ -61,10 +61,19 @@ local function Say(text)
     DEFAULT_CHAT_FRAME:AddMessage(NORMAL_FONT_COLOR:WrapTextInColorCode("NodeSight") .. ": " .. text)
 end
 
--- Every kind on, or every kind off when they all are.
+-- Every kind off, noting which were on; or those back on (every kind if none was noted).
 local function ToggleAll()
-    local on = not AllOn()
-    for _, kind in ipairs(ns.KINDS) do ns.db[kind] = on end
+    local on = not AnyOn()
+    local were = type(ns.db.sparklesWere) == "table" and next(ns.db.sparklesWere) and ns.db.sparklesWere
+    if on then
+        for _, kind in ipairs(ns.KINDS) do ns.db[kind] = not were or were[kind] == true end
+        ns.db.sparklesWere = nil
+    else
+        were = {}
+        for _, kind in ipairs(ns.KINDS) do were[kind] = ns.db[kind] or nil end
+        ns.db.sparklesWere = were
+        for _, kind in ipairs(ns.KINDS) do ns.db[kind] = false end
+    end
     ns.UpdateAll()
     ns.Setup()
     ns.RefreshSparkleWindow()
