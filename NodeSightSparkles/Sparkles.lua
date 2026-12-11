@@ -13,6 +13,25 @@ local ipairs, pairs = ipairs, pairs
 local random = math.random
 local sin, cos, floor, max, min, abs, pi = math.sin, math.cos, math.floor, math.max, math.min, math.abs, math.pi
 
+-- Styles' helpers, in one table (the main chunk is near Lua's 200 locals).
+local More = {
+    LEAVES = { "housing-celebrationtoast-leaf-bottom01", "housing-celebrationtoast-leaf-bottom02",
+        "housing-celebrationtoast-leaf-bottom03", "housing-celebrationtoast-leaf-bottom04" },
+    -- Snowflakes: spells/snowflake2, textures/weather/snowflake01, the Northrend login
+    -- screen's and particles/snowflake; and a small one in a picture's upper left corner.
+    FLAKES = { 166914, 186228, 236121, 165443 },
+    SMALL_FLAKE = 196219,
+    WINTER_VEIL = { 235485, 11 / 128, 80 / 128, 0, 69 / 128 }, -- the calendar's Feast of Winter Veil (its tree)
+    HUES = { { 1, 0.25, 0.2 }, { 0.3, 1, 0.35 }, { 1, 0.8, 0.3 }, { 0.45, 0.75, 1 } }, -- red, green, gold, blue
+}
+
+-- UI textures snap to whole pixels, so a small moving sparkle steps and its edges look
+-- jagged; unsnapped, it is drawn where it really is.
+function More.Smooth(texture)
+    texture:SetSnapToPixelGrid(false)
+    texture:SetTexelSnappingBias(0)
+end
+
 -- Any sparkle switch on? Only then are Blizzard's object plates hidden.
 local function SparkleSwitchesOn()
     return ns.db.herbs or ns.db.ore or ns.db.chests or ns.db.quests or ns.db.others or ns.db.bobber or ns.db.skinning or ns.db.loot
@@ -31,11 +50,11 @@ end
 
 -- The gathering nodes' sparkle (world/skillactivated/tradeskillnodes/sparkle.blp).
 local PICTURE = 984391
--- Blizzard's art for the other styles: a four-point star, a soft round glow, a gold ring.
-local GLOW = "BonusChest-CircleGlow"
-local RING = "PowerSwirlAnimation-YellowRing"
+-- Art for the other styles: a four-point star, and our own sharp soft glow, ring and star burst.
+local GLOW = "Interface\\AddOns\\" .. (...) .. "\\SoftGlow.blp"
+local RING = "Interface\\AddOns\\" .. (...) .. "\\GoldRing.blp"
 local STAR4 = 131010 -- Interface\Cooldown\star4, the cooldown's finish flash
-local SOFT_STAR = "GarrisonFX-StarBurst"
+local SOFT_STAR = "Interface\\AddOns\\" .. (...) .. "\\StarBurst.blp"
 local TOO_HARD_GRAY = "ff8c8c8c" -- herbs and ore above your skill, with Gray when your skill is too low
 -- With Skill colors: herbs and ore by Names.lua's SkillLevel (too hard, then the
 -- profession window's orange, yellow, green and gray).
@@ -52,7 +71,7 @@ local BUBBLE = 241052 -- spells/t_vfx_bubble.blp, a clear bubble with a highligh
 -- Zuldazar vault's gold coin turning over, 16 frames in 8 columns and 2 rows.
 local BUTTERFLY, VAULT_COIN = 165767, 2449274
 -- The gossip window's quest "!" (painted), the minimap ping's glowing "!" and a firefly's glow.
-local QUEST_MARK, PING_MARK, FIREFLY = 132049, 136440, 190732
+local QUEST_MARK, PING_MARK, FIREFLY = 132049, 136440, "Interface\\AddOns\\" .. (...) .. "\\FireflyGlow.blp"
 -- With Sparkle sound: the map's waypoint chime (the minimap ping where a
 -- client has no such sound), once a name in SOUND_AGAIN seconds, never two at once.
 local SPARKLE_SOUND = SOUNDKIT.UI_MAP_WAYPOINT_SUPER_TRACK_ON or SOUNDKIT.MAP_PING
@@ -314,11 +333,13 @@ end
 -- One sparkle: a body and a core, twinkling together.
 local function NewSparkle(frame)
     local texture = frame:CreateTexture(nil, "OVERLAY")
-    texture:SetTexture(PICTURE)
+    texture:SetTexture(PICTURE, nil, nil, "TRILINEAR")
     texture:SetBlendMode("ADD")
+    More.Smooth(texture)
     local core = frame:CreateTexture(nil, "OVERLAY", nil, 1) -- on top of the body
-    core:SetTexture(PICTURE)
+    core:SetTexture(PICTURE, nil, nil, "TRILINEAR")
     core:SetBlendMode("ADD")
+    More.Smooth(core)
     local part = { texture = texture, core = core }
     -- Random speed so they don't pulse together.
     local time, delay = 0.5 + 0.7 * random(), random()
@@ -381,32 +402,29 @@ local function Bell(u) return sin(pi * u) end
 local function EaseOut(u) return 1 - (1 - u) * (1 - u) end
 local function EaseIn(u) return u * u end
 
--- An atlas if the game has it, else the node sparkle.
+-- An atlas if the game has it, else the node sparkle. Trilinear: drawn far smaller
+-- than its file, a picture is smooth only from the game's smaller copies of it.
 local function Paint(texture, picture)
-    if type(picture) == "string" and C_Texture.GetAtlasInfo(picture) then
-        texture:SetAtlas(picture)
+    if type(picture) == "string" and picture:find("^Interface") then -- a file of the addon's own
+        texture:SetTexture(picture, nil, nil, "TRILINEAR")
+    elseif type(picture) == "string" and C_Texture.GetAtlasInfo(picture) then
+        texture:SetAtlas(picture, false, "TRILINEAR")
     else
-        texture:SetTexture(type(picture) == "number" and picture or PICTURE)
+        texture:SetTexture(type(picture) == "number" and picture or PICTURE, nil, nil, "TRILINEAR")
     end
 end
 
 -- The lower half of the round glow, upside down: wide and bright at the bottom,
 -- narrowing and fading to the top. Stretched tall, it is a beam of light.
 local function HalfGlow(texture)
-    local info = C_Texture.GetAtlasInfo(GLOW)
-    if not (info and info.file) then
-        Paint(texture, GLOW)
-        return
-    end
-    texture:SetTexture(info.file)
-    texture:SetTexCoord(info.leftTexCoord, info.rightTexCoord, info.bottomTexCoord,
-        (info.topTexCoord + info.bottomTexCoord) / 2)
+    Paint(texture, GLOW)
+    texture:SetTexCoord(0, 1, 1, 0.5)
 end
 
 -- A texture of a style: added light, above the twinkles (sublevels 2 and up).
 -- The game never frees textures, so a frame keeps the ones a style gave back
 -- (Free) and hands them out again. "half" is HalfGlow's picture. how: "painted"
--- (drawn as it is, not as light). A style can give it a hue, its own color while the
+-- (drawn as it is, not as light) or "gray" (in grays, so a tint shows as it is). A style can give it a hue, its own color while the
 -- style's is white.
 local function Layer(frame, picture, sublevel, light, how)
     local key = tostring(picture) .. ":" .. sublevel .. (light and "+" or "") .. (how or "")
@@ -414,10 +432,11 @@ local function Layer(frame, picture, sublevel, light, how)
     local texture = free and table.remove(free)
     if not texture then
         texture = frame:CreateTexture(nil, "OVERLAY", nil, sublevel)
+        More.Smooth(texture)
         if picture == "half" then HalfGlow(texture) else Paint(texture, picture) end
         texture:SetBlendMode(how == "painted" and "BLEND" or "ADD")
         -- The ring in grays; it and the bubble tinted a little blue, like water.
-        if picture == RING then texture:SetDesaturated(true) end
+        if picture == RING or how == "gray" then texture:SetDesaturated(true) end
         texture.layerKey, texture.light, texture.water = key, light, picture == RING or picture == BUBBLE
         texture.column = picture == "half"
     end
@@ -442,15 +461,28 @@ local function Free(frame, list)
 end
 
 -- Centers a layer at x, y (from the area's middle) with a size and alpha.
+-- Runs for every piece of every sparkle each frame, so only what changed is set: only Put anchors
+-- a layer, always by its CENTER to its own frame, so after the first time SetPoint just moves it.
 local function Put(frame, texture, x, y, w, h, alpha)
     if alpha <= 0.002 or w < 0.5 then
         texture:Hide()
         return
     end
-    texture:ClearAllPoints()
+    h = h or w
+    if alpha > 1 then alpha = 1 end
+    if texture.putAt ~= frame then
+        texture.putAt = frame
+        texture:ClearAllPoints()
+    end
     texture:SetPoint("CENTER", frame, "CENTER", x, y)
-    texture:SetSize(w, h or w)
-    texture:SetAlpha(alpha > 1 and 1 or alpha)
+    if texture.putW ~= w or texture.putH ~= h then
+        texture.putW, texture.putH = w, h
+        texture:SetSize(w, h)
+    end
+    if texture.putA ~= alpha then
+        texture.putA = alpha
+        texture:SetAlpha(alpha)
+    end
     texture:Show()
 end
 
@@ -650,18 +682,6 @@ local function PutFly(frame, f, S, c)
     Put(frame, f.body, x, y, sitting and f.s * 0.9 or f.s, nil, up and 0 or 1)
 end
 
--- The Sparkle Maker's own styles' helpers, in one table (the main chunk is near Lua's 200 locals).
-local More = {
-    LEAVES = { "housing-celebrationtoast-leaf-bottom01", "housing-celebrationtoast-leaf-bottom02",
-        "housing-celebrationtoast-leaf-bottom03", "housing-celebrationtoast-leaf-bottom04" },
-    -- Snowflakes: spells/snowflake2, textures/weather/snowflake01, the Northrend login
-    -- screen's and particles/snowflake; and a small one in a picture's upper left corner.
-    FLAKES = { 166914, 186228, 236121, 165443 },
-    SMALL_FLAKE = 196219,
-    WINTER_VEIL = { 235485, 11 / 128, 80 / 128, 0, 69 / 128 }, -- the calendar's Feast of Winter Veil (its tree)
-    HUES = { { 1, 0.25, 0.2 }, { 0.3, 1, 0.35 }, { 1, 0.8, 0.3 }, { 0.45, 0.75, 1 } }, -- red, green, gold, blue
-}
-
 function More.EmberSpawn(m, S)
     m.life = 1.6 + 1.2 * random()
     m.x, m.y = (random() - 0.5) * 0.6 * S, -S * (0.15 + 0.15 * random())
@@ -695,6 +715,32 @@ function More.HolidaySpawn(m, S)
     m.x, m.y, m.s = (random() - 0.5) * 0.9 * S, (random() - 0.5) * 0.7 * S, S * (0.18 + 0.12 * random())
 end
 
+-- Sparkles: the game's own loot sparkle (spells/11fx_lootsparkles01.m2) with its
+-- dot and a star like its own, drawn at 1024 px with every mip level so it stays sharp
+-- (the game's is 64 px). Dots and stars start in a flat disc round the node and rise; each
+-- shows for `show` seconds of its `life`. Dots come in mixed sizes (`k`) and twinkle.
+More.LOOT_DOT, More.LOOT_STAR = 3996644, "Interface\\AddOns\\" .. (...) .. "\\ForeverStar.blp"
+
+function More.LootSpot(m, S, speed)
+    local angle, reach = random() * 2 * pi, math.sqrt(random())
+    m.x, m.y = cos(angle) * reach * 0.7 * S, S * 0.07 + sin(angle) * reach * 0.3 * S
+    m.rise = speed * S * (0.6 + 0.8 * random())
+    m.show = 0.9 + 0.2 * random()
+end
+
+function More.LootDot(m, S)
+    More.LootSpot(m, S, 0.4)
+    m.life = m.show + 0.05 + 0.3 * random()
+    m.k, m.phase = 0.55 * 3.2 ^ random(), random() * 2 * pi
+end
+
+-- The star picture is an X; the game shows it standing, give or take a little.
+function More.LootStar(m, S)
+    More.LootSpot(m, S, 0.2)
+    m.life = m.show + 0.05 + 0.6 * random()
+    m.k, m.turn = 0.5 + random(), pi / 4 + (random() - 0.5) * 0.5
+end
+
 function More.SmallFlake(frame)
     local flake = Layer(frame, More.SMALL_FLAKE, 3, false, "painted")
     flake:SetTexCoord(0, 0.4375, 0.03125, 0.46875)
@@ -712,9 +758,10 @@ end
 -- Each style: its name, how it is built (Build: its parts for count n), and
 -- Draw (moves them; c is the frame's clock, A its alpha). Twinkle is the
 -- animations above. start: the look a style comes with when it is picked;
--- only: the one kind it is made for (the rest fit every kind); group: its section
+-- only: the one kind it is made for (the rest fit every kind); skip: a kind it isn't
+-- offered on (the quest tab has no room for another tile); group: its section
 -- on the Sparkle Maker's page; maker: only there (the kinds' pages have no room
--- for more tiles; these come last); hues: it has colors of its own while white;
+-- for more tiles); a new style goes last, since looks are saved by place; hues: it has colors of its own while white;
 -- badge: a picture that marks a special one (they stand in a row of their own).
 local STYLES = {
     { name = "Twinkle", group = "Sparkles", twinkle = true, start = { size = 100, height = -60, count = 9, color = "ffffffff" },
@@ -1200,12 +1247,61 @@ local STYLES = {
             Put(frame, p.glows[1].body, 0, -0.1 * S, S * (1.2 + 0.1 * b), nil, 0.3 + 0.25 * b)
             Put(frame, p.glows[2].body, 0, -0.1 * S, S * (0.55 + 0.05 * b), nil, 0.25 + 0.2 * b)
         end },
+    -- The dots are in grays, so any color shows as it is, with a lighter center. The motes
+    -- hold only numbers, so the tint reaches the lists by their place: [1] dots, [3] their
+    -- centers and [5] the stars' gold copies in the first color, [2] stars in the second.
+    -- Like the game's, a star turns gold toward its start and end.
+    { name = "Sparkles", group = "Sparkles", first = true, start = { size = 100, height = -60, count = 7, color = "ffffd84b", color2 = "fffffbe6" },
+        tip = "Like the game's own loot sparkle on quest items: dots in the first color, stars in the second. Count is how many of each.",
+        Build = function(frame, n, S)
+            local p = { {}, {}, {}, {}, {}, dots = {}, stars = {} }
+            local count = min(12, max(3, n))
+            for j = 1, count do
+                p[1][j], p[3][j] = Layer(frame, More.LOOT_DOT, 2, false, "gray"), Layer(frame, More.LOOT_DOT, 3, true, "gray")
+                local m = {}
+                More.LootDot(m, S)
+                m.t = -random() * m.life
+                p.dots[j] = m
+            end
+            for j = 1, count do
+                p[2][j], p[5][j] = Layer(frame, More.LOOT_STAR, 4), Layer(frame, More.LOOT_STAR, 4)
+                local m = {}
+                More.LootStar(m, S)
+                m.t = -random() * m.life
+                p.stars[j] = m
+            end
+            return p
+        end,
+        Draw = function(frame, p, S, elapsed)
+            Age(p.dots, elapsed, More.LootDot, S)
+            Age(p.stars, elapsed, More.LootStar, S)
+            for j, m in ipairs(p.dots) do
+                local u = m.t / m.show
+                local a = (m.t > 0 and u < 1) and Bell(u) or 0
+                local size = 0.2 * S * m.k * (0.4 + 0.6 * a) * (1 + 0.2 * sin(m.t * 15 + m.phase))
+                local x, y = m.x, m.y + m.rise * m.t
+                Put(frame, p[1][j], x, y, size, nil, a)
+                Put(frame, p[3][j], x, y, size * 0.5, nil, a)
+            end
+            for j, m in ipairs(p.stars) do
+                local u = m.t / m.show
+                local shown = m.t > 0 and u < 1
+                -- Full until halfway, then fading to 0.4; it grows to full size there and shrinks away.
+                local a = shown and (u < 0.5 and 1 or 1 - 1.2 * (u - 0.5)) or 0
+                local grow = u < 0.5 and 0.17 + 1.66 * u or 2 - 2 * u
+                local gold, size = abs(2 * u - 1), shown and 0.24 * S * m.k * grow or 0
+                p[2][j]:SetRotation(m.turn + m.t * 0.05)
+                p[5][j]:SetRotation(m.turn + m.t * 0.05)
+                Put(frame, p[2][j], m.x, m.y + m.rise * m.t, size, nil, a * (1 - gold))
+                Put(frame, p[5][j], m.x, m.y + m.rise * m.t, size, nil, a * gold)
+            end
+        end },
 }
 
 -- Can kind have style i?
 local function StyleFits(i, kind)
     local style = STYLES[i]
-    return style ~= nil and not style.maker and (not style.only or style.only == kind)
+    return style ~= nil and not style.maker and (not style.only or style.only == kind) and style.skip ~= kind
 end
 
 -- Kinds whose every style starts at one height: the bobber floats on the water, and a
@@ -1743,9 +1839,28 @@ local HARVESTS = {
 
 local zoomWatch -- below (Camera zoom)
 
+-- Show names: the name of the object your Interact Key would use, over its sparkles.
+-- Hidden while the node is being gathered, back if it stays.
+function More.ShowName(frame, name)
+    frame.shownName = name or nil
+    if name and not frame.nameText then
+        frame.nameText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        frame.nameText:SetPoint("BOTTOM", frame, "TOP", 0, 2)
+    end
+    if frame.nameText then
+        frame.nameText:SetText(name or "")
+        frame.nameText:SetShown(frame.shownName ~= nil and not frame.harvested)
+    end
+end
+function More.Picked(unit)
+    local picked = UnitIsUnit(unit, "softinteract")
+    return not issecretvalue(picked) and picked == true
+end
+
 -- The finish plays bright: the gathering dim goes the moment it starts.
 local function StartHarvest(frame)
     frame.harvestAge, frame.harvest, frame.harvested = 0, ns.db.harvest, true
+    More.ShowName(frame, frame.shownName)
     frame.gathering, frame.gather = nil, 0
 end
 
@@ -1763,6 +1878,7 @@ local function ResetHarvest(frame)
     if frame.burst and not frame.burstAge then frame.burst:Hide() end
     if frame.glint then frame.glint:Hide() end
     for _, m in ipairs(frame.scatter or {}) do m:Hide() end
+    More.ShowName(frame, frame.shownName)
 end
 
 local Recycle -- below
@@ -1777,6 +1893,13 @@ end
 -- Runs while a frame has something to move: a drawn style, Dimmer out of reach,
 -- a rare node's glow, a fade or a flash. It stops itself when nothing is left.
 local function Animate(frame, elapsed)
+    -- The window's small tiles (a dozen or more at once) are drawn less often: over.every seconds.
+    local every = frame.over and frame.over.every
+    if every then
+        frame.owed = (frame.owed or 0) + elapsed
+        if frame.owed < every then return end
+        elapsed, frame.owed = frame.owed, 0
+    end
     if elapsed > 0.1 then elapsed = 0.1 end -- no jump after a stall
     frame.clock = frame.clock + elapsed
     local style = frame.style
@@ -1937,6 +2060,7 @@ local function ShowSparkles(namePlate, kind, unit, over)
     local name = not over and unit and UnitName(unit)
     if issecretvalue(name) or type(name) ~= "string" then name = nil end
     frame.name = name
+    More.ShowName(frame, over and over.name or name and ns.db.sparkleNames and UnitIsGameObject(unit) and More.Picked(unit) and name)
     frame.rare = over and over.rare or name and ns.db.rareGlow and RARE[ns.NodeKey(name)] or nil
     frame.far = over and over.far or nil
     frame.lower = over and over.lower or name and LOWER[ns.NodeKey(name)] or nil
@@ -2023,6 +2147,7 @@ local function HideSparkles(namePlate, gently)
         return
     end
     sparkles[namePlate] = nil
+    More.ShowName(frame, nil)
     if gently and frame:IsVisible() then
         frame.leaving, leaving[namePlate] = true, frame
         frame:SetScript("OnUpdate", Animate)
@@ -2267,7 +2392,7 @@ questWatch:SetScript("OnEvent", function(_, event)
     end
 end)
 
--- What sparkles on an object's plate: its kind, the bobber and chests (by their
+-- What sparkles on an object's plate: its kind, the bobber, chests and crates (by their
 -- names) found among plain and other objects. Your
 -- interact target with such an icon also goes by name: herbs and ore (Gloom
 -- Weed has no herb icon) and quest objects.
@@ -2279,13 +2404,18 @@ local function SparkleKind(unit, icon)
         local name = UnitName(unit)
         if issecretvalue(name) or type(name) ~= "string" then return kind end
         local named = ns.NodeKind(name)
-        if ns.db.quests and read and named ~= "herbs" and named ~= "ore" then
+        -- A quest's herb or ore (Gloom Weed) is a quest object while this character's herb or ore sparkles wouldn't show it.
+        local gathered = (named == "herbs" or named == "ore") and ns.db[named] and (not ns.db.myProfessions or ns.HasProfession(named))
+        if ns.db.quests and read and not gathered then
             if not questsRead then ReadQuests() end
             if QuestObject(unit) then return "quests" end -- a quest's chest too
         end
         if named == "treasure" then return "chests" end
         if read and (named == "herbs" or named == "ore") then return named end
         if read and (questNames[name] or SharesWord(name)) then return "quests" end
+        -- Crates (food, supplies) have the plain gear but are worth a look: Other objects'.
+        local lower = name:lower()
+        if kind == "plain" and (lower:sub(-5) == "crate" or lower:sub(-6) == "crates") then return "others" end
     end
     return kind
 end
@@ -2548,6 +2678,7 @@ ns.ShowSparkles, ns.HideSparkles, ns.Setup, ns.UpdateAll = ShowSparkles, HideSpa
 -- Logging out or reloading: the CVars back as they were. They're account settings, so a
 -- character without the addon (or with it turned off) finds them as they were; set again at login.
 function ns.SetupOut()
+    ns.loggingOut = true -- (the sparkle window doesn't set the key again for this)
     if not InCombatLockdown() then RestoreSetup() end
 end
 ns.KINDS, ns.SPARKLE_KEYS, ns.SPARKLE_STYLES, ns.StyleFits = KINDS, KEYS, STYLES, StyleFits

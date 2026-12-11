@@ -73,7 +73,7 @@ local SETS = {
 local GENERAL = { gameIcons = true, brightness = true, reachLook = true, combatHide = true, instanceHide = true, wallHide = true,
     harvest = true, grayTooHard = true, myProfessions = true, cultivation = true, rareGlow = true, sparkleSound = true,
     gatherDim = true, minimapButton = true, townInteractOff = true, stoneBackground = true, skillColors = true,
-    mailboxes = true }
+    mailboxes = true, sparkleNames = true }
 
 -- The list's sparkle entries: each kind (its name, what it sparkles on and its icon), then the settings.
 local TABS = {
@@ -100,6 +100,8 @@ local TABS = {
 local GAME_ICONS = { herbs = "Crosshair_GatherHerbs_64", ore = "Crosshair_Mine_64", chests = "Crosshair_lootall_64",
     quests = "Crosshair_questinteract_64", others = "Crosshair_interact_64", bobber = "Crosshair_interact_64",
     skinning = "Crosshair_Skin_64", loot = "Crosshair_lootall_64" }
+-- Show names: none over a corpse (its plate has its own).
+local NO_NAME = { skinning = true, loot = true }
 -- Added to the on/off box's tooltip.
 local NEEDS = " Sparkles turn on the game's Interact Key. Turn them all off (and the Cultivation icon) and your settings go back."
 
@@ -282,6 +284,8 @@ local function Defaults()
         local keys = ns.SPARKLE_KEYS[kind]
         ns.db[keys.style], ns.db[keys.made], ns.db[keys.style2], ns.db[keys.made2] = ns.defaults[keys.style], nil, nil, nil
         for _, what in ipairs(LOOK) do ns.db[keys[what]] = ns.defaults[keys[what]] end
+        local style = ns.SPARKLE_STYLES[ns.db[keys.style]]
+        if style and style.first then ns.db[keys.color2] = style.start.color2 end -- (Sparkles' stars)
         ns.db.styleLooks[kind] = nil
     end
     Changed()
@@ -918,6 +922,16 @@ local function Build()
     box.label:SetPoint("LEFT", box, "RIGHT", 4, 0)
     Tooltip(box, "Keep the game's icons", "Keeps the game's own icon over things you can interact with.")
     window.gameIcons, window.iconsRow = box, icons
+    local names = New("CheckButton", icons, "MinimalCheckboxTemplate")
+    names:SetPoint("BOTTOM", box, "TOP", 0, 2)
+    names:SetScript("OnClick", function(self)
+        PlaySound(self:GetChecked() and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+        Set("sparkleNames", self:GetChecked())
+    end)
+    names.label = Label(icons, "Show names", "GameFontNormal")
+    names.label:SetPoint("LEFT", names, "RIGHT", 4, 0)
+    Tooltip(names, "Show names", "Shows the name of the herb, ore or object your Interact Key would use over its sparkles.")
+    window.sparkleNames = names
 
     -- The styles.
     -- A kind's page: its name and a gray line on it on top (like the addon's own pages), then the styles.
@@ -1399,11 +1413,20 @@ local function CopyMade(id)
     Added(clean)
 end
 
+-- The styles' order on screen: the list's (saves keep their place in it), with the one marked first ahead.
+function ns.StyleOrder()
+    if not ns.styleOrder then
+        ns.styleOrder = {}
+        for i, style in ipairs(ns.SPARKLE_STYLES) do table.insert(ns.styleOrder, style.first and 1 or #ns.styleOrder + 1, i) end
+    end
+    return ns.styleOrder
+end
+
 -- The styles a layer can have: those made for every kind.
 local function LayerStyles()
     local list = {}
-    for i, style in ipairs(ns.SPARKLE_STYLES) do
-        if not style.only then list[#list + 1] = i end
+    for _, i in ipairs(ns.StyleOrder()) do
+        if not ns.SPARKLE_STYLES[i].only then list[#list + 1] = i end
     end
     return list
 end
@@ -2349,7 +2372,7 @@ local function PlaceTop(page, sparkle, list, room)
             tile.border:SetAtlas(picked and "PetList-ButtonSelect" or "PetList-ButtonBackground")
             tile.name:SetFontObject(picked and GameFontHighlightSmall or GameFontNormalSmall)
             if each then
-                ns.ShowSparkles(tile.anchor, Shown(), nil, { made = each, fit = 40, height = 0 })
+                ns.ShowSparkles(tile.anchor, Shown(), nil, { made = each, fit = 40, height = 0, every = 0.05 })
             elseif ns.SparklePreviews[tile.anchor] then
                 ns.SparklePreviews[tile.anchor]:Hide()
             end
@@ -2458,11 +2481,11 @@ local function PlaceGallery(page, look, isStyle, y)
                 local each = ns.SPARKLE_STYLES[item]
                 local own = not isStyle or each.hues and item ~= style
                 tile.title, tile.tip = each.name, each.tip
-                ns.ShowSparkles(tile.anchor, kind, nil, { style = item, size = 46, height = 0, count = 9,
+                ns.ShowSparkles(tile.anchor, kind, nil, { style = item, size = 46, height = 0, every = 0.05, count = 9,
                     color = own and each.start.color or look.color, color2 = own and each.start.color2 or not own and look.color2 or nil })
             else
                 tile.title, tile.tip = item.name, item.group
-                ns.ShowSparkles(tile.anchor, kind, nil, { made = { effects = { { file = item.file, display = item.display } } }, fit = 50, height = 0 })
+                ns.ShowSparkles(tile.anchor, kind, nil, { made = { effects = { { file = item.file, display = item.display } } }, fit = 50, height = 0, every = 0.05 })
             end
             tile.name:SetText(tile.title)
         end
@@ -2772,6 +2795,7 @@ function Refresh()
     for _, k in ipairs(ns.KINDS) do everything = everything and ns.db[k] == true end
     window.everything:SetChecked(everything)
     window.gameIcons:SetChecked(ns.db.gameIcons)
+    window.sparkleNames:SetChecked(ns.db.sparkleNames)
     window.gameIcon:SetAtlas(GAME_ICONS[kind])
     local cultivation = window.cultivationIcon and kind == "herbs" and ns.db.cultivation == true
     window.gameIcon:SetShown(ns.db.gameIcons == true and not cultivation)
@@ -2848,15 +2872,15 @@ function Refresh()
     Place(window.none, not on)
     window.none:SetShown(not isGeneral)
     local function PlaceStyles(pass)
-        for i, tile in ipairs(window.tiles) do
-            local style = ns.SPARKLE_STYLES[i]
-            if (style.badge and 3 or style.only and 2 or 1) == pass then
+        for _, i in ipairs(ns.StyleOrder()) do
+            local style, tile = ns.SPARKLE_STYLES[i], window.tiles[i] -- (no tile for the Sparkle Maker's own styles)
+            if tile and (style.badge and 3 or style.only and 2 or 1) == pass then
                 local fits = ns.StyleFits(i, tab.key)
                 tile:SetShown(fits)
                 if fits then
                     Place(tile, i == chosen or i == also, style.badge)
                     local look = LookOf(kind, i) -- what a click on it gives
-                    ns.ShowSparkles(tile.anchor, kind, nil, { style = i, size = 46, height = 0, count = math.min(look.count, 9),
+                    ns.ShowSparkles(tile.anchor, kind, nil, { style = i, size = 46, height = 0, every = 0.05, count = math.min(look.count, 9),
                         color = look.color, color2 = look.color2 })
                 end
             end
@@ -2873,7 +2897,7 @@ function Refresh()
         tile.name:SetText(tile.title)
         Place(tile, on and (made == sparkle or alsoMade == sparkle))
         tile:SetShown(not isGeneral and not isMaker)
-        ns.ShowSparkles(tile.anchor, kind, nil, { made = sparkle, fit = 46, height = 0 })
+        ns.ShowSparkles(tile.anchor, kind, nil, { made = sparkle, fit = 46, height = 0, every = 0.05 })
     end
     for i = #list + 1, #window.madeTiles do window.madeTiles[i]:Hide() end
     at = floor((at + 4) / 5) * 5 -- the Christmas ones: a row of their own
@@ -2887,7 +2911,7 @@ function Refresh()
     elseif ns.db[kind] or example then -- (the preview's own kind: on Sparkle settings, the last one shown)
         ns.ShowSparkles(window.anchor, kind, nil, { lower = ns.SPARKLE_LOWER[node[1]:lower()], -- the saved look, as a preview
             rare = example == "rare", far = example == "far", tooHard = example == "tooHard",
-            skill = example == "skill" and EXAMPLE_SKILL or nil })
+            skill = example == "skill" and EXAMPLE_SKILL or nil, name = ns.db.sparkleNames and not NO_NAME[kind] and node[1] or nil })
     elseif ns.SparklePreviews[window.anchor] then
         ns.SparklePreviews[window.anchor]:Hide() -- (off: the node alone, as it would be in the world)
     end
@@ -3242,10 +3266,15 @@ for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ZONE_
     "PLAYER_UPDATE_RESTING", "SKILL_LINES_CHANGED" }) do
     interactWatch:RegisterEvent(event)
 end
-interactWatch:SetScript("OnEvent", function(_, event, name)
+-- Something can turn the Interact Key off again just after a login or reload, before the
+-- player could have: set it once more then, and only say so if it happens again.
+local LOGIN_GRACE = 15 -- seconds
+local graceUntil, setAgain = 0, true
+interactWatch:SetScript("OnEvent", function(_, event, name, reload)
     if not (ns.db and ns.RefusedCVar and ns.InteractOff and ns.AfterFight) then return end -- (a file missing: the addon stays off)
     if window and window:IsShown() then Refresh() end
     if event == "PLAYER_ENTERING_WORLD" then
+        if name or reload then graceUntil, setAgain = GetTime() + LOGIN_GRACE, false end
         TellRefused()
         return TellPlates(true)
     end
@@ -3253,6 +3282,10 @@ interactWatch:SetScript("OnEvent", function(_, event, name)
     if event ~= "CVAR_UPDATE" or issecretvalue(name) or type(name) ~= "string" then return end
     TellRefused()
     if name:lower() ~= "softtargetinteract" then return end
+    if ns.InteractOff() and not setAgain and not ns.loggingOut and GetTime() <= graceUntil then
+        setAgain = true
+        ns.Setup()
+    end
     if ns.InteractOff() then
         ns.AfterFight("interact", function() if ns.InteractOff() then ShowNotice(ns.INTERACT_OFF) end end)
     end

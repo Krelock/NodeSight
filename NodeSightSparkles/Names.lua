@@ -157,15 +157,15 @@ end
 
 -- Your chance of a skill-up from a herb or ore, as the profession window colors it:
 -- 1 too hard, then 2 to 5 at 25, 50 and 100 points over what it needs, and 5 at
--- your trained cap. Bonuses count for gathering, not for skill-ups. Also returns
--- what it needs. nil if either isn't known.
-local function SkillLevel(name, kind)
+-- your trained cap (not with `color`: the profession window's color then). Bonuses count for
+-- gathering, not for skill-ups. Also returns what it needs. nil if either isn't known.
+local function SkillLevel(name, kind, color)
     local need, skill = NodeSkill(name, kind)
     if not skill then return nil end
     -- Learned at 0, you can still gather what needs 1.
     if math.max(skill, 1) < need then return 1, need end
     local base, cap = bases[kind], caps[kind]
-    if cap and cap > 0 and base >= cap then return 5, need end
+    if not color and cap and cap > 0 and base >= cap then return 5, need end
     -- Level-1 nodes count from 0: yellow at 25, green at 50, gray at 100.
     local over = base - (need > 1 and need or 0)
     return over < 25 and 2 or over < 50 and 3 or over < 100 and 4 or 5, need

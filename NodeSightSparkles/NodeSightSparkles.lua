@@ -31,17 +31,18 @@ local defaults = {
     skinning = false, -- sparkles on corpses you can skin
     loot = false, -- sparkles on corpses that still have loot
     gameIcons = false, -- keep the game's interact icons while sparkles are on
+    sparkleNames = false, -- the interact target's name over its sparkles
     -- Each kind's sparkles (Sparkles.lua's KEYS): style (Sparkles.lua's STYLES),
     -- tint "aarrggbb" (white = none), area size, offset from the plate's bottom,
-    -- and how many at once. Herbs' keys have no prefix.
-    herbStyle = 1, sparkleColor = "ffffffff", size = 100, height = -60, count = 9,
-    oreStyle = 1, oreColor = "ffffffff", oreSize = 100, oreHeight = -60, oreCount = 9,
-    chestsStyle = 1, chestsColor = "ffffffff", chestsSize = 100, chestsHeight = -60, chestsCount = 9,
-    questsStyle = 1, questsColor = "ffffffff", questsSize = 100, questsHeight = -60, questsCount = 9,
-    othersStyle = 1, othersColor = "ffffffff", othersSize = 100, othersHeight = -60, othersCount = 9,
+    -- and how many at once. Herbs' keys have no prefix. Style 27 is Sparkles.
+    herbStyle = 27, sparkleColor = "ffffd84b", size = 100, height = -60, count = 7,
+    oreStyle = 27, oreColor = "ffffd84b", oreSize = 100, oreHeight = -60, oreCount = 7,
+    chestsStyle = 27, chestsColor = "ffffd84b", chestsSize = 100, chestsHeight = -60, chestsCount = 7,
+    questsStyle = 27, questsColor = "ffffd84b", questsSize = 100, questsHeight = -60, questsCount = 7,
+    othersStyle = 27, othersColor = "ffffd84b", othersSize = 100, othersHeight = -60, othersCount = 7,
     bobberStyle = 6, bobberColor = "ffffffff", bobberSize = 100, bobberHeight = 0, bobberCount = 9,
-    skinningStyle = 1, skinningColor = "ffffffff", skinningSize = 100, skinningHeight = -115, skinningCount = 9,
-    lootStyle = 1, lootColor = "ffffffff", lootSize = 100, lootHeight = -115, lootCount = 9,
+    skinningStyle = 27, skinningColor = "ffffd84b", skinningSize = 100, skinningHeight = -115, skinningCount = 7,
+    lootStyle = 27, lootColor = "ffffd84b", lootSize = 100, lootHeight = -115, lootCount = 7,
     brightness = 100, -- sparkle alpha, in percent
     reachLook = false, -- dimmer out of reach, a flash in reach
     combatHide = false, -- no sparkles in combat
@@ -107,7 +108,8 @@ local settings -- the settings in use from login on
 
 local lookForIcons -- a first install: Keep the game's icons still to be worked out
 local function LoadSaved()
-    lookForIcons = NodeSightSparklesDB == nil
+    local firstInstall = NodeSightSparklesDB == nil
+    lookForIcons = firstInstall
     NodeSightSparklesDB = NodeSightSparklesDB or {}
     local shared = NodeSightSparklesDB
     if type(NodeSightSparklesCharDB) ~= "table" then
@@ -131,6 +133,20 @@ local function LoadSaved()
         db.townOff = true
         db.townInteractOff = false
     end
+    -- Sparkles (style 27) is a new install's look; a save from before keeps the default it had
+    -- (Twinkle, white, 9 at once) on a kind it has no style for yet.
+    for _, kind in ipairs(ns.KINDS) do
+        local keys = ns.SPARKLE_KEYS[kind]
+        if defaults[keys.style] == 27 and db[keys.style] == nil then
+            if firstInstall then
+                db[keys.color2] = ns.SPARKLE_STYLES[27].start.color2
+            else
+                db[keys.style] = 1
+                if db[keys.color] == nil then db[keys.color] = "ffffffff" end
+                if db[keys.count] == nil then db[keys.count] = 9 end
+            end
+        end
+    end
     for key, value in pairs(defaults) do
         if db[key] == nil then db[key] = value end
     end
@@ -138,7 +154,8 @@ local function LoadSaved()
     if type(db.minimapIcon) ~= "table" then db.minimapIcon = {} end -- the minimap button's place
     for _, kind in ipairs(ns.KINDS) do
         local keys = ns.SPARKLE_KEYS[kind]
-        db[keys.color] = tostring(db[keys.color]):match("^%x%x%x%x%x%x%x%x$") or defaults[keys.color]
+        db[keys.color] = tostring(db[keys.color]):match("^%x%x%x%x%x%x%x%x$")
+            or (db[keys.style] == defaults[keys.style] and defaults[keys.color] or "ffffffff")
         local two = db[keys.color2]
         db[keys.color2] = two ~= nil and tostring(two):match("^%x%x%x%x%x%x%x%x$") or nil
         if not ns.StyleFits(db[keys.style], kind) then db[keys.style] = defaults[keys.style] end
