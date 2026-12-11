@@ -62,7 +62,8 @@ for _, key in ipairs({ "collectAreas", "collectRareOnly", "collectRarePercent", 
     AFTER[key] = AFTER.collectGatherMate
 end
 for _, key in ipairs({ "collectMinimap", "collectShape", "collectSize", "collectMiniSize", "collectMiniLook", "collectMiniShared", "collectOpacity", "collectSkill", "collectOreRings",
-    "collectMerge", "collectOnlyProfession", "collectOnlyTracking", "collectHideGray", "collectZoomLook", "collectMiniFade", "collectCaveNearest" }) do
+    "collectMerge", "collectOnlyProfession", "collectOnlyTracking", "collectHideGray", "collectZoomLook", "collectMiniFade", "collectCaveNearest",
+    "collectMapNoHerbs", "collectMapNoOre", "collectOpenMapZones" }) do
     AFTER[key] = function() ns.RefreshNodePins() end
 end
 
@@ -404,9 +405,12 @@ local function CollectColumns(column, places, page)
     page.future:SetPoint("BOTTOMLEFT", page.thanks, "TOPLEFT", 0, 4)
     Header(places, "Show on")
     Checkbox(places, "collectMap", "World map", "A symbol on the world map for each marked place. Put your mouse on one to see what it was.")
-    Needs(Checkbox(places, "collectMapButton", "Map button", "A button at the world map's top right that shows or hides these symbols."), nil, true)
+    Needs(Checkbox(places, "collectMapButton", "Map button", "A button on the world map's edge that shows or hides these symbols. Drag it to move it."), nil, true)
     Needs(Checkbox(places, "collectMapRare", "Rares and near you", "Far from you, the world map shows only rare herbs and ore, such as silver and Kingsblood."),
         function() return ns.db.collectMap == true and not ns.db.collectRareOnly end, true)
+    page.openMapNote = Warning(places, "OpenMap's map: simple icons, overlaps hidden.")
+    page.openMapZones = Needs(Choices(places, "collectOpenMapZones", "OpenMap zones", ns.COLLECT_OPENMAP_ZONES, { "My zone", "Nearby", "All in view" },
+        "Which zones' herbs and ore OpenMap's map shows. Fewer zones draw faster."), function() return ns.OpenMapOn() end)
     Checkbox(places, "collectMinimap", "Minimap", "The same symbols on the minimap for the places near you. They let the mouse through to the game's own dots.")
     Needs(Checkbox(places, "collectMiniFade", "Fade toward the edge", "Symbols farther from you fade, so the ones near you stand out."), On("collectMinimap"), true)
     Needs(Checkbox(places, "collectCaveNearest", "Caves: nearest only", "In a cave the minimap shows only the 5 nearest spawns, so a mine's tunnels and levels don't pile up."), On("collectMinimap"), true)
@@ -435,8 +439,9 @@ end
 local function AreasBox(column)
     Checkbox(column, "collectAreas", "Group close spawns", "Close spawns of one herb or ore, like a mine, show as one symbol with a count.")
 end
+local function NotOpenMap() return not ns.OpenMapOn() end -- (OpenMap's map has its own simple look)
 local function MergeBox(column)
-    Checkbox(column, "collectMerge", "Merge overlaps", "Symbols of one herb or ore that would cover each other on the world map show as one, with how many there are. Zoom in to see each one.")
+    Needs(Checkbox(column, "collectMerge", "Merge overlaps", "Symbols of one herb or ore that would cover each other on the world map show as one, with how many there are. Zoom in to see each one."), NotOpenMap)
 end
 local function ShapeRow(column)
     Choices(column, "collectShape", "Shape", ns.COLLECT_SHAPES, { "Square", "Round", "Gold ring", "Slim ring" },
@@ -471,8 +476,8 @@ local function Opacity(column, text)
         "How much of a minimap symbol's picture shows; its ring stays solid. Lower lets the game's dot under it show through.", Percent100)
 end
 local function ZoomRow(column)
-    Choices(column, "collectZoomLook", "Zoomed out", ns.COLLECT_ZOOM_LOOKS, { "Symbols", false, false, "Hex tiles", "Rings", "Groups", false, "Dots", "Regions" },
-        "How spawns show on the world map at its widest zoom, for example groups: one symbol with a count for each group of herbs or ore.")
+    Needs(Choices(column, "collectZoomLook", "Zoomed out", ns.COLLECT_ZOOM_LOOKS, { "Symbols", false, false, "Hex tiles", "Rings", "Groups", false, "Dots", "Regions" },
+        "How spawns show on the world map at its widest zoom, for example groups: one symbol with a count for each group of herbs or ore."), NotOpenMap)
 end
 local function SkillRow(column)
     Choices(column, "collectSkill", "Skill colors", ns.COLLECT_SKILL_LOOKS, { "Red if too low", "Ring", "Gem", "Off" },
@@ -683,7 +688,7 @@ end
 local function Card(step, title, about, icons, tip, onClick)
     local card = New("Button", step)
     card:SetSize(CARD_W, CARD_H)
-    card:SetPoint("TOP", step, "TOP", (#step.cards - 1) * (CARD_W + CARD_GAP), CONTENT)
+    card:SetPoint("TOP", step, "TOP", (#step.cards - 1) * (CARD_W + CARD_GAP) + (step.shift or 0), CONTENT)
     local back = card:CreateTexture(nil, "BACKGROUND")
     back:SetAtlas("collections-background-tile")
     back:SetAllPoints()
@@ -748,8 +753,8 @@ end
 -- The numbered dots along the top: the step shown gold, the ones before it ticked.
 local function Dots(setup)
     setup.dots = {}
-    local gap = DOTS_WIDE / (#SETUP_STEPS - 1)
-    for i, info in ipairs(SETUP_STEPS) do
+    local gap = DOTS_WIDE / (#setup.info - 1)
+    for i, info in ipairs(setup.info) do
         local x = -DOTS_WIDE / 2 + (i - 1) * gap
         if i > 1 then
             local line = setup:CreateTexture(nil, "BORDER")
@@ -809,13 +814,14 @@ local function LightDots(setup)
 end
 
 -- A step with a box for each herb or ore: ticked ones are marked.
-local function NodeStep(setup, kind)
-    local step = Step(setup)
+-- A herb or ore list's boxes, from `top` down, with All and None under them (setup's steps, and
+-- the Herbs and Ore pages).
+local function NodeList(step, kind, top)
     step.boxes = {}
     for i, entry in ipairs(ns.NODE_LIST[kind]) do
         local box = New("CheckButton", step, "MinimalCheckboxTemplate")
         box:SetSize(22, 22)
-        box:SetPoint("TOPLEFT", step, "TOPLEFT", LEFT + floor((i - 1) / LIST_ROWS) * LIST_COLUMN, CONTENT - (i - 1) % LIST_ROWS * LIST_STEP)
+        box:SetPoint("TOPLEFT", step, "TOPLEFT", LEFT + floor((i - 1) / LIST_ROWS) * LIST_COLUMN, top - (i - 1) % LIST_ROWS * LIST_STEP)
         local need = ns.NODE_NEEDS[kind][entry]
         box.label = Label(box, ns.Collecting.DisplayName(entry) .. (need and need > 1 and ("  |cff9d9d9d%d|r"):format(need) or ""),
             "GameFontHighlightSmall")
@@ -834,10 +840,23 @@ local function NodeStep(setup, kind)
         ns.RefreshSparkleWindow()
     end
     step.all = Button(step, "All", 70, function() All(true) end)
-    step.all:SetPoint("TOPLEFT", step, "TOPLEFT", LEFT, CONTENT - LIST_ROWS * LIST_STEP - 10)
+    step.all:SetPoint("TOPLEFT", step, "TOPLEFT", LEFT, top - LIST_ROWS * LIST_STEP - 10)
     step.none = Button(step, "None", 70, function() All(false) end)
     step.none:SetPoint("LEFT", step.all, "RIGHT", 6, 0)
+end
+local function NodeStep(setup, kind)
+    local step = Step(setup)
+    NodeList(step, kind, CONTENT)
     return step
+end
+-- Collecting's Herbs and Ore pages: the same lists as setup's steps.
+local function NodePage(kind, title)
+    return function(page)
+        page.title = Label(page, title, "GameFontHighlightLarge")
+        page.title:SetPoint("TOPLEFT", LEFT, -14)
+        page.columns, page.parts = {}, {}
+        NodeList(page, kind, -50)
+    end
 end
 
 -- A preview round like the minimap, on one of the game's own minimap pictures, its top left
@@ -1176,9 +1195,35 @@ local function ShowSetup(setup, step)
 end
 
 local function CloseSetup(setup)
-    ns.db.collectSetupDone = true
+    if setup.info == SETUP_STEPS then ns.db.collectSetupDone = true end
     setup:Hide()
     ns.RefreshSparkleWindow()
+end
+
+-- With OpenMap, the world map opens beside the setup so each pick shows on it at once: the map
+-- opened (not in combat), the window moved to the screen's right edge, back once the setup goes.
+local function WindowOf(frame)
+    while frame:GetParent() and frame:GetParent() ~= UIParent do frame = frame:GetParent() end
+    return frame
+end
+local function MapBeside(setup)
+    if not ns.OpenMapLoaded() or InCombatLockdown() or type(OpenWorldMap) ~= "function" then return end
+    if not (WorldMapFrame and WorldMapFrame:IsShown()) then OpenWorldMap() end
+    if not (WorldMapFrame and WorldMapFrame:IsShown()) or setup.wasAt then return end
+    local window = WindowOf(setup)
+    local point, to, toPoint, x, y = window:GetPoint(1)
+    if not point then return end
+    setup.wasAt = { point, to, toPoint, x, y }
+    window:ClearAllPoints()
+    window:SetPoint("RIGHT", UIParent, "RIGHT", -20, 0)
+end
+local function PutBack(setup)
+    local at = setup.wasAt
+    if not at then return end
+    setup.wasAt = nil
+    local window = WindowOf(setup)
+    window:ClearAllPoints()
+    window:SetPoint(at[1], at[2], at[3], at[4], at[5])
 end
 
 -- Where the marks come from: Collecting's own, every known spawn, or both.
@@ -1194,7 +1239,8 @@ local function BuildSetup(page)
     local setup = New("Frame", page)
     setup:SetAllPoints()
     setup:Hide()
-    setup.steps, setup.step = {}, 1
+    setup.steps, setup.step, setup.info = {}, 1, SETUP_STEPS
+    setup:SetScript("OnHide", PutBack)
     page.setup = setup
     Dots(setup)
     setup.heading = Label(setup, "", "GameFontNormalHuge")
@@ -1249,7 +1295,10 @@ local function BuildSetup(page)
     setup.back:SetPoint("RIGHT", setup.next, "LEFT", -6, 0)
 
     -- The page's own button to go through it again, and the first time it opens.
-    page.setupButton = Button(page, "Set up", 96, function() ShowSetup(setup, 1) end)
+    page.setupButton = Button(page, "Set up", 96, function()
+        ShowSetup(setup, 1)
+        MapBeside(setup)
+    end)
     page.setupButton:SetPoint("TOPRIGHT", -16, -12)
     Tooltip(page.setupButton, "Set up", "Goes through Collecting's setup again: where the marks come from, when they show, which herbs and ore, the look and the areas.")
     page:HookScript("OnShow", function()
@@ -1305,7 +1354,11 @@ local function RefreshPart(part)
         if part.usable ~= on then
             part.usable = on
             part.label:SetFontObject(on and "GameFontNormal" or "GameFontDisable")
-            part:SetEnabled(on)
+            if part.tiles then
+                for _, tile in ipairs(part.tiles) do tile:SetEnabled(on) end
+            else
+                part:SetEnabled(on)
+            end
         end
     end
     if part.kind == "box" then
@@ -1323,14 +1376,14 @@ local function RefreshPart(part)
         for _, tile in ipairs(part.tiles) do
             local on = ns.db[key] == tile.value
             tile.border:SetAtlas(on and "PetList-ButtonSelect" or "PetList-ButtonBackground")
-            tile.text:SetFontObject(on and "GameFontHighlightSmall" or "GameFontNormalSmall")
+            tile.text:SetFontObject(part.usable == false and "GameFontDisableSmall" or on and "GameFontHighlightSmall" or "GameFontNormalSmall")
         end
     end
 end
 
 local function RefreshSetup(setup)
     for i, step in ipairs(setup.steps) do step:SetShown(i == setup.step) end
-    local step, info, db = setup.steps[setup.step], SETUP_STEPS[setup.step], ns.db
+    local step, info, db = setup.steps[setup.step], setup.info[setup.step], ns.db
     setup.heading:SetText(info[2])
     LightDots(setup)
     setup.back:SetEnabled(setup.step > 1)
@@ -1352,6 +1405,7 @@ end
 
 local function Refresh(page)
     refreshing = true
+    for _, box in ipairs(page.boxes or {}) do box:SetChecked(not ns.db.collectHidden[box.entry]) end
     for _, part in ipairs(page.parts) do
         RefreshPart(part)
         for _, box in ipairs(part.boxes or {}) do RefreshPart(box) end
@@ -1373,19 +1427,22 @@ local function Refresh(page)
         FillFarm(page.farm.ore, zones.ore, "ore")
     end
     -- Collecting's setup in place of the page while it shows.
-    local inSetup = page.setup ~= nil and page.setup:IsShown()
+    local shown = page.setup and page.setup:IsShown() and page.setup
+    local inSetup = shown and true or false
     if page.setup then
         for _, part in ipairs(page.parts) do part:SetShown(not inSetup) end
         page.about:SetShown(not inSetup)
         page.title:SetShown(not inSetup)
         page.setupButton:SetShown(not inSetup)
-        if inSetup then RefreshSetup(page.setup) end
+        if inSetup then RefreshSetup(shown) end
     end
     if page.count then
         local all, herbs, ore = ns.NodeCount()
         page.count:SetText(("%d herbs, %d ore"):format(herbs, ore))
         page.forget:SetEnabled(all > 0)
         page.noGatherMate:SetShown(not inSetup and not ns.GatherMateLoaded())
+        page.openMapNote:SetShown(not inSetup and ns.OpenMapOn())
+        page.openMapZones:SetShown(not inSetup and ns.OpenMapLoaded())
     end
     if page.worldPreview then RefreshWorldPreview(page.worldPreview) end
     if page.areaPreview then RefreshAreaPreview(page.areaPreview) end
@@ -1499,6 +1556,8 @@ ns.WINDOW_PAGES = {
     { key = "symbols", name = "Symbols", build = BuildSymbols, refresh = Refresh },
     { key = "compass", name = "Compass and arrow", build = BuildCompass, refresh = Refresh },
     { key = "farm", name = "Where to farm", build = BuildFarm, refresh = Refresh },
+    { key = "collectherbs", name = "Herbs shown", build = NodePage("herbs", "Which herbs are marked"), refresh = Refresh },
+    { key = "collectore", name = "Ore shown", build = NodePage("ore", "Which ore is marked"), refresh = Refresh },
     { key = "thanks", name = "Thank you", build = BuildThanks, refresh = Refresh, last = true }, -- (at the list's bottom)
 }
 ns.WindowSet = Set -- what the page's controls do, by key
@@ -1508,9 +1567,13 @@ function ns.ShowSettingsWindow() ns.ShowSparkleWindow("nodesight") end
 function ns.ShowCollectSetup()
     ns.ShowSparkleWindow("collect")
     for _, entry in ipairs(ns.WINDOW_PAGES) do
-        if entry.key == "collect" and entry.page.setup and ns.SparkleWindowPage() == "collect" then ShowSetup(entry.page.setup, 1) end
+        if entry.key == "collect" and entry.page.setup and ns.SparkleWindowPage() == "collect" then
+            ShowSetup(entry.page.setup, 1)
+            MapBeside(entry.page.setup)
+        end
     end
 end
+ns.ShowOpenMapSetup = ns.ShowCollectSetup -- (OpenMap's notice: the same setup, the map beside it)
 -- The window is open on NodeSight's own page.
 function ns.SettingsWindowShown() return ns.SparkleWindowShown() and ns.SparkleWindowPage() == "nodesight" end
 function ns.HideSettingsWindow() ns.HideSparkleWindow() end

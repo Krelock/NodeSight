@@ -51,6 +51,28 @@ end
 local ShowWhatsNew, ShowNotice
 do
     local WHATS_NEW = {
+        { version = "4.1.0",
+            { "New", {
+                { "Sparkles.", "A new style like the game's own loot sparkle: soft gold dots and sharp stars that rise. It's first on every sparkle page, and the default for new installs" },
+                { "OpenMap support.", "With OpenMap's map, herbs and ore show as simple round icons in every zone on screen, and overlapping icons are hidden when zoomed out so the map stays smooth" },
+                { "OpenMap zones.", "Shows herbs and ore only in the zone you're in, your zone and the zones touching it, or every zone on screen. On Collecting's General page" },
+                { "Herbs shown and Ore shown.", "Collecting's herb and ore lists now have their own pages, so you don't have to go through Set up to change them" },
+                { "Show names.", "The name of the herb, ore or object your Interact Key would use, over its sparkles. Above Keep the game's icons" },
+            } },
+            { "Changes", {
+                { "Sharper sparkles.", "The glows, rings and stars used by many styles are redrawn at a higher resolution" },
+                { "Lighter sparkle pages.", "The sparkle settings pages use far less CPU. The small style previews now update 20 times a second" },
+                { "Set up with OpenMap.", "Collecting's Set up opens the world map beside it, so you see each change on the map as you make it" },
+                { "Skill-ups at max skill.", "Skill-ups no longer hides every herb and ore once you hit your skill cap. The ones that would still be green or better keep showing" },
+                { "Known spawns are more accurate.", "Thousands of spawns moved onto their exact spots, and more spawns added" },
+                { "Crates.", "Food crates and other crates sparkle with Other objects on" },
+                { "Gloom Weed.", "It sparkles as a quest object for Gordo's Task when you don't gather herbs" },
+                { "World map button.", "It starts in the map's top right corner and can be dragged anywhere along the map's edge" },
+            } },
+            { "Fixes", {
+                { "Interact Key off after a login.", "When the game turns the Interact Key off right after you log in, NodeSight turns it back on once instead of warning you every time" },
+            } },
+        },
         { version = "4.0.8",
             { "New", {
                 { "In combat.", "A new pause on the Herb/Ore Switch page. Untick it and the switch keeps going in a fight. A nearby enemy you target still pauses it" },
@@ -374,6 +396,12 @@ local COLLECT_NEWS = RED_FONT_COLOR:WrapTextInColorCode("NodeSight can't see liv
     .. "points, so a node may already be picked."
 local COLLECT_ON = "\n\n%s on NodeSight's General page or with Ctrl Left Click on the minimap button."
     .. "\n\nYour sparkles work as before."
+
+local OPENMAP_NEWS = "NodeSight works with OpenMap: herbs and ore show on its map as simple icons. "
+    .. "Set up opens the world map beside Collecting's setup, so you see each change."
+function ns.ShowOpenMapNews()
+    ShowNotice("NodeSight", OPENMAP_NEWS, true, { "Set up", function() ns.ShowOpenMapSetup() end })
+end
 
 function ns.ShowCollectNews()
     if ns.OptionsOnly() then return ShowNotice("NodeSight", COLLECT_NEWS .. COLLECT_ON:format("Turn it on any time"), true) end

@@ -230,7 +230,7 @@ local function RegisterSettings()
         Checkbox("collectMap", "World map marks",
             "A small herb or ore icon on the world map for each place you gathered at. Put your mouse on one to see what it was.",
             function() ns.RefreshNodePins() end)
-        Checkbox("collectMapButton", "World map: button", "A button at the world map's top right that shows or hides these symbols.",
+        Checkbox("collectMapButton", "World map: button", "A button on the world map's edge that shows or hides these symbols. Drag it to move it.",
             function() ns.RefreshNodePins() end)
         Checkbox("collectMapRare", "World map: rares and near you", "Far from you, the world map shows only rare herbs and ore, such as silver and Kingsblood.",
             function() ns.RereadNodePins() end)

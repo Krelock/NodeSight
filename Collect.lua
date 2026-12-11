@@ -544,7 +544,7 @@ local function Shown(key, kind)
         if yes and db.collectOnlyProfession then yes = ns.HasProfession(kind) end
         -- (the Herb/Ore Switch turns them on in turn: both count then)
         if yes and db.collectOnlyTracking and not db.switchFinders then yes = Tracked(kind) end
-        if yes and db.collectHideGray then yes = ns.SkillLevel(key, kind) ~= 5 end
+        if yes and db.collectHideGray then yes = ns.SkillLevel(key, kind, true) ~= 5 end -- (at your cap the green ones still show)
         shown[key] = yes
     end
     return yes
@@ -1234,6 +1234,7 @@ local function Pin(canvas)
     used = used + 1
     local pin = pins[used] or NewSymbol(canvas, true)
     pins[used] = pin
+    pin.zone = nil -- (not one of OpenMap's: Regions.Claim)
     MINI.Back(pin) -- (also the settings window's preview symbols)
     return pin
 end
@@ -1540,7 +1541,7 @@ local function ZoomedOut()
 end
 -- Areas on the world map now: at its widest zoom, with a look that has a symbol each.
 local function MapAreas()
-    return ZoomedOut() and Regions.Plain(Regions.Look())
+    return not Regions.Simple() and ZoomedOut() and Regions.Plain(Regions.Look())
 end
 local mapAreas -- what the symbols shown were set up for
 local mapDots
@@ -1569,6 +1570,7 @@ end
 -- zooms, otherwise 1 (a symbol each, as set).
 function Regions.Look()
     local look = ns.db.collectZoomLook
+    if Regions.Simple() then return 1 end
     if look == 1 or MapZoom(WorldMapFrame.GetCanvasScale and WorldMapFrame:GetCanvasScale()) > 0 then return 1 end
     return look
 end
@@ -1982,7 +1984,7 @@ local cells = {}
 Regions.groups = {} -- (each group's cells: the first symbol in each, the rest linked by nextAt)
 local function Merge(width, height, near, look)
     for i = 1, used do pins[i].lead = nil end
-    if look == 1 and not ns.db.collectMerge then return end
+    if look == 1 and (not ns.db.collectMerge or Regions.Simple()) then return end
     local groups = Regions.groups
     for _, byCell in pairs(groups) do wipe(byCell) end
     local byKind = look == 5 or look == 6 -- (mix rings and groups: every node of a kind together)
@@ -2327,6 +2329,7 @@ local function Place(canvas, scale, zoom, look, level)
             end
         end
     end
+    if Regions.drawing and canvas == Canvas() then Regions.PlaceOld(canvas, size, width, height) end
     Regions.Layer(canvas, look, width, height, sym, level)
     if not (Regions.flat and canvas == Canvas()) then Regions.Cells(width, height, size, ns.db.collectSize * size) end
     -- The regions' outlines grow with the map.
@@ -2352,7 +2355,7 @@ end
 -- A map's symbols and areas set up on canvas as the world map shows them (`info`: MapInfo's;
 -- `regions`, `areasOn` and `dots`: what shows at this zoom). A preview's made-up spawns bring
 -- their own skill colors (`levels`); a spawn out of `view` (units) is left out.
-function Regions.Fill(canvas, own, gm, info, regions, areasOn, dots, level, levels, near, view)
+function Regions.Fill(canvas, own, gm, info, regions, areasOn, dots, level, levels, near, view, shift)
     local db = ns.db
     Regions.placed.canvas, Regions.cuts.sign = nil, nil -- (new symbols: placed and cut in full)
     -- OpenMap's menu can leave herbs or ore off the world map (not off a preview).
@@ -2377,9 +2380,16 @@ function Regions.Fill(canvas, own, gm, info, regions, areasOn, dots, level, leve
     end
     local look = CurrentLook()
     look.alpha = 1 -- solid: no node under them on the world map
+    local simple = Regions.Simple()
+    if simple then look.shape, look.skill = 2, 4 end -- (round, no skill look)
+    local thin = canvas == Canvas() and Stitched.thin or nil -- (never a preview's)
+    local zone = shift and shift.zone or Regions.host
     local function Symbol(key, kind, x, y, gatherMate, area, spot)
+        local ox, oy = x, y -- (in its own zone's units)
+        if shift then x, y = shift.bx + shift.ax * x, shift.by + shift.ay * y end -- (another zone's units: the map underneath's)
         if view and not area and (x < view.l or x > view.r or y < view.t or y > view.b) then return end
-        local pin = Pin(canvas)
+        if thin and not Stitched.Room(thin, x, y) then return end
+        local pin = thin and Regions.Claim(canvas, key, zone, ox, oy) or Pin(canvas)
         Regions.Flat(pin, Regions.flat == true and canvas == Canvas())
         pin.sampleLevel = levels and levels[key] or nil
         pin.key, pin.x, pin.y, pin.gatherMate, pin.area, pin.spot, pin.kind = key, x, y, gatherMate, area, spot, kind
@@ -2395,6 +2405,7 @@ function Regions.Fill(canvas, own, gm, info, regions, areasOn, dots, level, leve
             ApplyLook(pin, key, kind, look)
             if pin.gem ~= gem then MINI.Recheck(pin) end -- (a new part: its cuts put on it too)
         end
+        Regions.Edge(pin, simple and not dots)
         ShowCount(pin, area and area.count > 1 and area.count or nil)
         -- Bright: one node in full, the others faded and under it.
         local faded = bright and NodeEntry(key, kind) ~= bright
@@ -2411,19 +2422,48 @@ function Regions.Fill(canvas, own, gm, info, regions, areasOn, dots, level, leve
         end
         pin:Show()
         pin.hidden = false
+        if thin then Regions.Breathe() end
     end
-    for source = 1, regions and 0 or 2 do
-        local nodes = source == 1 and own or source == 2 and gm or EMPTY
-        for key, places in pairs(nodes) do
-            local kind = ns.NodeKind(key)
-            if (kind == "herbs" or kind == "ore") and type(places) == "table" and not Off(kind) and Shown(key, kind) and not common[key] then
-                local skip = inAreas and inAreas[key] or EMPTY
-                for _, place in ipairs(places) do
-                    local x, y = Unpack(place)
-                    -- Far from you a shared spot shows its rare node (gold at iron's spot), as Rare ones only does.
-                    local far = mapCommon ~= nil and Far(x, y)
-                    local drawn, spot = Spots.Drawn(info.spots, key, place, far and mapCommon or info.common)
-                    if not skip[place] and drawn and not (far and mapCommon[key]) then Symbol(key, kind, x, y, source == 2, nil, spot) end
+    local function Wanted(key)
+        local kind = ns.NodeKind(key)
+        return (kind == "herbs" or kind == "ore") and not Off(kind) and Shown(key, kind) and not common[key] and kind or false
+    end
+    local function One(source, key, kind, place)
+        local x, y = Unpack(place)
+        -- Far from you a shared spot shows its rare node (gold at iron's spot), as Rare ones only does.
+        local far = mapCommon ~= nil and Far(x, y)
+        local drawn, spot = Spots.Drawn(info.spots, key, place, far and mapCommon or info.common)
+        local skip = inAreas and inAreas[key]
+        if not (skip and skip[place]) and drawn and not (far and mapCommon[key]) then Symbol(key, kind, x, y, source == 2, nil, spot) end
+    end
+    if thin and view and not regions then
+        -- OpenMap's map: only the grid's cells under the view looked at (view in this zone's units).
+        local grid, size, wanted = Regions.Grid(info), Regions.PLACE_CELL, {}
+        local l, r, t, b = view.l, view.r, view.t, view.b
+        if shift then l, r, t, b = (l - shift.bx) / shift.ax, (r - shift.bx) / shift.ax, (t - shift.by) / shift.ay, (b - shift.by) / shift.ay end
+        for cx = math.max(0, floor(l / size)), math.min(UNITS / size, floor(r / size)) do
+            for cy = math.max(0, floor(t / size)), math.min(UNITS / size, floor(b / size)) do
+                local cell = grid[cx * 64 + cy]
+                for i = 1, cell and #cell or 0, 2 do
+                    local key, place = cell[i], cell[i + 1]
+                    local kind = wanted[key]
+                    if kind == nil then
+                        kind = Wanted(key)
+                        wanted[key] = kind
+                    end
+                    if kind then
+                        if place < 0 then One(2, key, kind, -place) else One(1, key, kind, place) end
+                    end
+                end
+            end
+        end
+    else
+        for source = 1, regions and 0 or 2 do
+            local nodes = source == 1 and own or source == 2 and gm or EMPTY
+            for key, places in pairs(nodes) do
+                local kind = type(places) == "table" and Wanted(key)
+                if kind then
+                    for _, place in ipairs(places) do One(source, key, kind, place) end
                 end
             end
         end
@@ -2479,8 +2519,8 @@ end
 -- OpenMap
 ---------------------------------------------------------------------------
 -- OpenMap stitches every zone into one world map. The symbols are those of the map it puts
--- underneath (a zone once you zoom in on one), as on Blizzard's map; its menu gets switches for
--- herbs and ore (below).
+-- underneath (a zone once you zoom in on one) and of every other zone in view; its menu gets
+-- switches for herbs and ore (below).
 
 -- OpenMap's API while its stitched map is up, or nil.
 function Stitched.API()
@@ -2512,8 +2552,277 @@ function Regions.Around()
     local w, h = (r - l) * Regions.VIEW_PAD, (b - t) * Regions.VIEW_PAD
     return { l = (l - w) * UNITS, r = (r + w) * UNITS, t = (t - h) * UNITS, b = (b + h) * UNITS, across = (r - l) * UNITS }
 end
--- With herbs and ore both on it, OpenMap's map has the most symbols: there each is one frame (its
--- ring on it, over its picture), with no cuts.
+-- Every zone in view is drawn, not only the map underneath: each one's places moved onto that
+-- map (OpenMap's API puts a point of any zone on its stitched world, and back onto another map).
+-- Where symbols would sit on one another only the first is drawn (the map underneath's own come
+-- first), and MOST at most (frames are never freed).
+Stitched.MOST = 2500
+Stitched.shifts = {} -- [host][zone] = { ax, bx, ay, by } or false (OpenMap can't place it there)
+-- Zone's units on host's: x * ax + bx, y * ay + by; nil if OpenMap can't place it.
+function Stitched.Shift(om, zone, host)
+    local known = Stitched.shifts[host]
+    if not known then
+        known = {}
+        Stitched.shifts[host] = known
+    end
+    if known[zone] == nil then
+        known[zone] = false
+        if type(om.WorldFromMap) == "function" and type(om.MapFromWorld) == "function" then
+            local ok, u0, v0 = pcall(om.WorldFromMap, zone, 0, 0)
+            local ok1, u1, v1 = pcall(om.WorldFromMap, zone, 1, 1)
+            if ok and ok1 and type(u0) == "number" and type(v0) == "number" and type(u1) == "number" and type(v1) == "number" then
+                local ok2, x0, y0 = pcall(om.MapFromWorld, host, u0, v0)
+                local ok3, x1, y1 = pcall(om.MapFromWorld, host, u1, v1)
+                if ok2 and ok3 and type(x0) == "number" and type(y0) == "number" and type(x1) == "number" and type(y1) == "number"
+                    and x1 > x0 and y1 > y0 then
+                    known[zone] = { ax = x1 - x0, bx = x0 * UNITS, ay = y1 - y0, by = y0 * UNITS, zone = zone }
+                end
+            end
+        end
+    end
+    return known[zone] or nil
+end
+-- How close symbols may be: a symbol's width on screen, in the map underneath's units.
+function Stitched.Thin(canvas)
+    local width, height = canvas:GetSize()
+    local scale = WorldMapFrame.GetCanvasScale and WorldMapFrame:GetCanvasScale() or canvas:GetScale()
+    if not (type(scale) == "number" and scale > 0 and type(width) == "number" and width > 0 and type(height) == "number" and height > 0) then return end
+    -- Rounded up to steps of a quarter of a doubling, so a little zoom keeps which ones show.
+    local size = ns.db.collectSize * Shrink(MapZoom(scale)) / scale
+    size = 2 ^ (math.ceil(math.log(size) / math.log(2) * 4) / 4)
+    return { w = size / width * UNITS, h = size / height * UNITS, cells = {} }
+end
+-- Room for a symbol at x, y (and it takes that room).
+function Stitched.Room(thin, x, y)
+    if used >= Stitched.MOST then return false end
+    local cells = thin.cells
+    local cell = (floor(x / thin.w) + 100000) * 1000000 + floor(y / thin.h) + 100000
+    if cells[cell] then return false end
+    cells[cell] = true
+    return true
+end
+-- OpenMap's Zones shown: nil (every zone in view), or the zones allowed: the one you're in, and
+-- with Nearby the ones touching it (their edges within TOUCH of a map's size). Nil too where the
+-- game gives you no zone.
+Stitched.TOUCH = 0.03
+function Stitched.Zones(om)
+    local mode = ns.db.collectOpenMapZones
+    if mode ~= 1 and mode ~= 2 then return nil end
+    local me = C_Map.GetBestMapForUnit("player")
+    if issecretvalue(me) or type(me) ~= "number" then return nil end
+    local allowed = { [me] = true }
+    if mode == 2 then
+        local pad = UNITS * Stitched.TOUCH
+        for _, zone in ipairs(FarmMaps(ns.db.collectGatherMate and GatherMate() or nil)) do
+            local shift = zone ~= me and Stitched.Shift(om, zone, me)
+            if shift then
+                local l, t = shift.bx, shift.by
+                local r, b = l + shift.ax * UNITS, t + shift.ay * UNITS
+                if r >= -pad and l <= UNITS + pad and b >= -pad and t <= UNITS + pad then allowed[zone] = true end
+            end
+        end
+    end
+    return allowed
+end
+-- While the map shows, the zones round the view (as far again each way) not worked out yet, one
+-- a frame, nearest first: their first draw then costs little.
+function Stitched.Ahead(om, host, view)
+    local list = {}
+    local w, h = view.r - view.l, view.b - view.t
+    local cx, cy = (view.l + view.r) / 2, (view.t + view.b) / 2
+    for _, zone in ipairs(FarmMaps(ns.db.collectGatherMate and GatherMate() or nil)) do
+        local allowed = not Stitched.allowed or Stitched.allowed[zone]
+        local shift = zone ~= host and allowed and not (mapInfo[zone] and mapInfo[zone].grid) and Stitched.Shift(om, zone, host)
+        if shift then
+            local l, t = shift.bx, shift.by
+            local r, b = l + shift.ax * UNITS, t + shift.ay * UNITS
+            if r >= view.l - w and l <= view.r + w and b >= view.t - h and t <= view.b + h then
+                local dx, dy = math.max(l - cx, cx - r, 0), math.max(t - cy, cy - b, 0)
+                list[#list + 1] = { zone = zone, away = dx * dx + dy * dy }
+            end
+        end
+    end
+    table.sort(list, function(a, b) return a.away < b.away end)
+    Stitched.queue = list[1] and list or nil
+end
+function Stitched.Prepare()
+    local item = Stitched.queue and table.remove(Stitched.queue, 1)
+    if not item then
+        Stitched.queue = nil
+        return
+    end
+    local own, gm = Sources(item.zone)
+    if own or gm then Regions.Grid(MapInfo(item.zone, own, gm)) end
+end
+-- The other zones with places in view, nearest the view's middle first.
+function Stitched.Others(om, canvas, host, level, dots, view)
+    local db = ns.db
+    local list = {}
+    for _, zone in ipairs(FarmMaps(db.collectGatherMate and GatherMate() or nil)) do
+        local shift = zone ~= host and (not Stitched.allowed or Stitched.allowed[zone]) and Stitched.Shift(om, zone, host)
+        if shift then
+            local l, t = shift.bx, shift.by
+            local r, b = l + shift.ax * UNITS, t + shift.ay * UNITS
+            if not view or (r >= view.l and l <= view.r and b >= view.t and t <= view.b) then
+                local cx, cy = view and (view.l + view.r) / 2 or UNITS / 2, view and (view.t + view.b) / 2 or UNITS / 2
+                local dx, dy = math.max(l - cx, cx - r, 0), math.max(t - cy, cy - b, 0)
+                list[#list + 1] = { zone = zone, shift = shift, away = dx * dx + dy * dy }
+            end
+        end
+    end
+    table.sort(list, function(a, b) return a.away < b.away end)
+    for _, other in ipairs(list) do
+        if used >= Stitched.MOST then return end
+        Regions.Breathe()
+        local own, gm = Sources(other.zone)
+        if own or gm then
+            local info = MapInfo(other.zone, own, gm)
+            Regions.Fill(canvas, own, gm, info, nil, false, dots, level, nil, info.mapCommon and Regions.Near(other.zone), view, other.shift)
+        end
+    end
+end
+
+-- OpenMap's map shows the most symbols, so it has a simple look of its own: each spawn one round
+-- picture with a dark edge, no rings, cuts, groups or areas (the setup's previews keep the look set).
+function Regions.Simple() return Regions.simple == true and not Spots.sample end
+function Regions.Edge(pin, on)
+    if on and not pin.edge then
+        pin.edge = Smooth(pin:CreateTexture(nil, "BACKGROUND"))
+        pin.edge:SetAtlas("CircleMask")
+        pin.edge:SetVertexColor(0.05, 0.04, 0.03, 0.9)
+        pin.edge:SetPoint("CENTER", pin.icon)
+    end
+    if pin.edge then
+        if on then pin.edge:SetSize(pin.size * Regions.EDGE, pin.size * Regions.EDGE) end
+        pin.edge:SetShown(on)
+    end
+end
+Regions.EDGE = 1.2 -- (the edge's width over the picture's)
+
+-- A map's places sorted into square cells PLACE_CELL units wide, so OpenMap's map only looks at the
+-- ones under the view: key, place pairs (a GatherMate2 or known spawn's place negative).
+Regions.PLACE_CELL = 50
+function Regions.Grid(info)
+    if info.grid then return info.grid end
+    local grid, size = {}, Regions.PLACE_CELL
+    for source = 1, 2 do
+        for key, places in pairs(source == 1 and info.own or source == 2 and info.gm or EMPTY) do
+            if type(places) == "table" then
+                for _, place in ipairs(places) do
+                    local x, y = Unpack(place)
+                    local id = floor(x / size) * 64 + floor(y / size)
+                    local cell = grid[id]
+                    if not cell then
+                        cell = {}
+                        grid[id] = cell
+                    end
+                    local n = #cell
+                    cell[n + 1], cell[n + 2] = key, source == 2 and -place or place
+                end
+            end
+        end
+    end
+    info.grid = grid
+    return grid
+end
+-- On OpenMap's map a symbol drawn again keeps the frame it had (found by node, zone and place),
+-- and a new one takes a frame that wasn't showing, so nothing blinks or swaps while a draw goes on.
+-- The frames shown when a draw starts are `old` until drawn again (placed and sized with the
+-- rest meanwhile); those left at the end are hidden.
+Regions.last = {} -- [key][place id] = the frame showing it
+local function PlaceId(zone, x, y) return (zone * 1001 + x) * 1001 + y end
+-- The map underneath changed (OpenMap's zoom): the symbols shown moved into its units, not hidden.
+function Regions.Carry(om, host)
+    for _, pin in ipairs(pins) do
+        if pin:IsShown() then
+            local shift = pin.zone and (pin.zone == host and Stitched.SAME or Stitched.Shift(om, pin.zone, host))
+            if shift then
+                pin.x, pin.y = shift.bx + shift.ax * pin.ox, shift.by + shift.ay * pin.oy
+            else
+                pin:Hide()
+            end
+        end
+    end
+end
+Stitched.SAME = { ax = 1, bx = 0, ay = 1, by = 0 }
+function Regions.PlaceOld(canvas, size, width, height)
+    for i = used + 1, #pins do
+        local pin = pins[i]
+        if pin.old then
+            pin:SetScale(size)
+            pin.back:SetScale(size)
+            pin:SetPoint("CENTER", canvas, "TOPLEFT", pin.x / UNITS * width / size, -pin.y / UNITS * height / size)
+        end
+    end
+end
+function Regions.Index()
+    local last = Regions.last
+    for _, byKey in pairs(last) do wipe(byKey) end
+    Regions.free = 1
+    for i, pin in ipairs(pins) do
+        pin.slot = i
+        pin.old = pin:IsShown() and pin.key ~= nil and pin.zone ~= nil
+        if pin.old then
+            local byKey = last[pin.key]
+            if not byKey then
+                byKey = {}
+                last[pin.key] = byKey
+            end
+            byKey[PlaceId(pin.zone, pin.ox, pin.oy)] = pin
+        end
+    end
+end
+function Regions.Claim(canvas, key, zone, x, y)
+    local byKey, id = Regions.last[key], PlaceId(zone, x, y)
+    local pin = byKey and byKey[id]
+    if pin then byKey[id] = nil end
+    if not (pin and pin.old and pin.slot > used) then
+        pin = nil
+        local i = math.max(Regions.free, used + 1)
+        while pins[i] and pins[i].old do i = i + 1 end
+        if pins[i] then
+            pin = pins[i]
+        elseif #pins < Stitched.MOST * 2 then
+            pin = NewSymbol(canvas, true)
+            pins[i], pin.slot = pin, i
+        end
+        Regions.free = i
+    end
+    used = used + 1
+    pin = pin or pins[used] -- (frames all taken: one that showed something else)
+    local other, at = pins[used], pin.slot
+    if other ~= pin then
+        pins[at], pins[used] = other, pin
+        other.slot, pin.slot = at, used
+        if not other.old then Regions.free = math.min(Regions.free, at) end
+    end
+    pin.old, pin.zone, pin.ox, pin.oy = false, zone, x, y
+    MINI.Back(pin)
+    return pin
+end
+-- OpenMap's map is drawn SLICE_MS at a time, a frame each, so a redraw never holds a frame up:
+-- the symbols drawn so far placed, then the rest from the next frame (the map's OnUpdate).
+Regions.SLICE_MS = 4
+function Regions.Breathe()
+    local drawing = Regions.drawing
+    if drawing and coroutine.running() == drawing and debugprofilestop() - Regions.sliceFrom >= Regions.SLICE_MS then
+        Regions.placed.canvas = nil -- (the new ones placed too)
+        Place()
+        coroutine.yield()
+    end
+end
+function Regions.Continue()
+    local drawing = Regions.drawing
+    if not drawing then return end
+    Regions.sliceFrom = debugprofilestop()
+    local ok, err = coroutine.resume(drawing)
+    if Regions.drawing == drawing and coroutine.status(drawing) == "dead" then Regions.drawing = nil end
+    if not ok then
+        Regions.drawing = nil
+        error(err, 0)
+    end
+end
+-- Each OpenMap symbol is one frame: its ring (if any) on it, with no cuts.
 function Regions.Flat(pin, flat)
     if (pin.flat or false) == flat then return end
     MINI.Uncut(pin, 1)
@@ -2540,21 +2849,61 @@ local function Refresh()
         return
     end
     used, glowsUsed, mapAreas, mapDots, Regions.drawn = 0, 0, nil, nil, nil
+    Regions.drawing, Stitched.queue = nil, nil
+    -- On OpenMap's map, in slices (Regions.Breathe).
+    if Stitched.API() and type(debugprofilestop) == "function" and Canvas() and WorldMapFrame:IsShown() then
+        Regions.drawing = coroutine.create(Regions.DrawMap)
+        return Regions.Continue()
+    end
+    Regions.DrawMap()
+end
+function Regions.DrawMap()
     local canvas = Canvas()
     local db = ns.db
     if canvas and WorldMapFrame:IsShown() and (db.collect or db.collectSpawns or db.collectGatherMate) and db.collectMap then
         local map = WorldMapFrame:GetMapID()
         local own, gm
-        if not issecretvalue(map) and type(map) == "number" then own, gm = Sources(map) end
-        if own or gm then
-            local info = MapInfo(map, own, gm)
+        local valid = not issecretvalue(map) and type(map) == "number"
+        if valid then own, gm = Sources(map) end
+        local om = valid and Stitched.API()
+        local carried
+        if map ~= Regions.host then -- (the last map's symbols aren't left where they were in its units)
+            carried = om and Regions.host ~= nil
+            Regions.host = map
+            if carried then
+                Regions.Carry(om, map)
+            else
+                for i = 1, #pins do pins[i]:Hide() end
+            end
+        end
+        if own or gm or om then
+            Regions.simple = om and true or false
             mapAreas, mapDots = MapAreas(), MapDots()
             Regions.shown = Regions.Now()
-            local near = info.mapCommon and Regions.Near(map)
             Regions.drawn = Regions.Around()
-            Regions.flat = Stitched.API() ~= nil and db.collectMapNoHerbs ~= true and db.collectMapNoOre ~= true
-            Regions.Fill(canvas, own, gm, info, Regions.shown and Regions.Of(info, map), mapAreas, mapDots, PinLevel(canvas), nil, near, Regions.drawn)
-            Place()
+            Regions.flat = Regions.simple
+            if om then
+                Regions.Index()
+                if carried then -- (where they are on this map)
+                    Regions.placed.canvas = nil
+                    Place()
+                end
+            end
+            Stitched.thin = om and Stitched.Thin(canvas) or nil
+            Stitched.allowed = om and Stitched.Zones(om) or nil
+            local level = PinLevel(canvas)
+            if (own or gm) and not (Stitched.allowed and not Stitched.allowed[map]) then
+                local info = MapInfo(map, own, gm)
+                local near = info.mapCommon and Regions.Near(map)
+                Regions.Fill(canvas, own, gm, info, Regions.shown and Regions.Of(info, map), mapAreas, mapDots, level, nil, near, Regions.drawn)
+            end
+            if om then Stitched.Others(om, canvas, map, level, mapDots, Regions.drawn) end
+            Stitched.thin = nil
+            if own or gm or used > 0 then
+                Regions.placed.canvas = nil
+                Place()
+            end
+            if om and Regions.drawn then Stitched.Ahead(om, map, Regions.drawn) end
         end
     end
     for i = used + 1, #pins do pins[i]:Hide() end
@@ -3327,7 +3676,7 @@ local function Run(fn)
 end
 function ns.RefreshNodePins()
     UpdateMinimap()
-    if Regions.button then Regions.button:Look() end
+    Regions.ButtonLook()
     if ns.CompassChanged then ns.CompassChanged() end
     Run(Refresh)
 end
@@ -3377,6 +3726,7 @@ local function HoverGone()
     hovered.area, hovered.x, hovered.y = nil, nil, nil
     if GameTooltip:IsOwned(hover) then GameTooltip:Hide() end
     Regions.resting, Regions.owed, Regions.capped = nil, nil, nil -- (drawn anew as the map opens)
+    Regions.drawing, Stitched.queue = nil, nil
 end
 
 -- On OpenMap's map a zoom lays every frame on the map out again at each step, which costs frames
@@ -3420,65 +3770,39 @@ function Regions.Panned()
     if not Regions.resting and Regions.Left() then Run(Refresh) end
 end
 
--- A button on the world map like Blizzard's own at its top right (Blizzard_WorldMapTemplates'
--- tracking pin button, under theirs): this map's herb and ore symbols on or off.
+-- A button on the world map's edge (LibMapButton-1.0: players drag it along the edge, its
+-- place saved in mapIcon): this map's herb and ore symbols on or off.
 function Regions.MapButton()
-    local button = New("Button", WorldMapFrame)
-    button:SetSize(32, 32)
-    button:SetFrameStrata("HIGH")
-    local back = button:CreateTexture(nil, "BACKGROUND")
-    back:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
-    back:SetSize(25, 25)
-    back:SetPoint("TOPLEFT", 3, -4)
-    button.icon = button:CreateTexture(nil, "ARTWORK")
-    button.icon:SetTexture("Interface\\AddOns\\NodeSight\\logo")
-    button.icon:SetSize(20, 20)
-    button.icon:SetPoint("TOPLEFT", 7, -6)
-    local pressed = button:CreateTexture(nil, "OVERLAY")
-    pressed:SetAllPoints(button.icon)
-    pressed:SetColorTexture(0, 0, 0, 0.3)
-    pressed:Hide()
-    local border = button:CreateTexture(nil, "OVERLAY", nil, 1)
-    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-    border:SetSize(54, 54)
-    border:SetPoint("TOPLEFT")
-    button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
-    button:SetScript("OnMouseDown", function()
-        button.icon:SetPoint("TOPLEFT", 8, -8)
-        pressed:Show()
-    end)
-    button:SetScript("OnMouseUp", function()
-        button.icon:SetPoint("TOPLEFT", 7, -6)
-        pressed:Hide()
-    end)
-    local function Tip()
-        GameTooltip:SetOwner(button, "ANCHOR_LEFT")
-        GameTooltip:SetText("NodeSight")
-        GameTooltip:AddLine(ns.db.collectMap and "Click to hide the herbs and ore on the map." or "Click to show the herbs and ore on the map.", 1, 1, 1)
-        GameTooltip:Show()
+    local lib = LibStub and LibStub("LibMapButton-1.0", true)
+    if not lib or lib:IsRegistered("NodeSight") then return end
+    local object = { icon = "Interface\\AddOns\\NodeSight\\logo" }
+    function object.OnTooltipShow(tooltip)
+        tooltip:SetText("NodeSight")
+        tooltip:AddLine(ns.db.collectMap and "Click to hide the herbs and ore on the map." or "Click to show the herbs and ore on the map.", 1, 1, 1)
     end
-    button:SetScript("OnClick", function()
+    function object.OnClick(button)
         ns.db.collectMap = not ns.db.collectMap
         PlaySound(ns.db.collectMap and SOUNDKIT.UI_MAP_WAYPOINT_BUTTON_CLICK_ON or SOUNDKIT.UI_MAP_WAYPOINT_BUTTON_CLICK_OFF)
         ns.RefreshNodePins()
         if ns.RefreshSparkleWindow then ns.RefreshSparkleWindow() end
-        if GameTooltip:IsOwned(button) then Tip() end
-    end)
-    button:SetScript("OnEnter", Tip)
-    button:SetScript("OnLeave", GameTooltip_Hide)
-    -- Under Blizzard's buttons there (32 apart, from 2 down).
-    local below = (WorldMapFrame.WorldMapTrackingOptionsButton and 1 or 0) + (WorldMapFrame.WorldMapTrackingPinButton and 1 or 0)
-    local container = WorldMapFrame.GetCanvasContainer and WorldMapFrame:GetCanvasContainer() or WorldMapFrame.ScrollContainer
-    button:SetPoint("TOPRIGHT", container, "TOPRIGHT", -4, -2 - 32 * below)
-    -- Shown while Collecting marks anything and its setting is on; gray while the symbols are off.
-    function button:Look()
-        local db = ns.db
-        self:SetShown(db.collectMapButton == true and (db.collect == true or db.collectSpawns == true or db.collectGatherMate == true))
-        self.icon:SetDesaturated(not db.collectMap)
-        self.icon:SetAlpha(db.collectMap and 1 or 0.6)
+        if GameTooltip:IsOwned(button) then button:GetScript("OnEnter")(button) end
     end
-    Regions.button = button
-    button:Look()
+    lib:Register("NodeSight", object, ns.db.mapIcon)
+    Regions.buttons = lib
+    Regions.ButtonLook()
+end
+-- Shown while Collecting marks anything and its setting is on; gray while the symbols are off.
+function Regions.ButtonLook()
+    local lib, db = Regions.buttons, ns.db
+    if not lib then return end
+    local shown = db.collectMapButton == true and (db.collect == true or db.collectSpawns == true or db.collectGatherMate == true)
+    db.mapIcon.hide = not shown or nil
+    if shown then lib:Show("NodeSight") else lib:Hide("NodeSight") end
+    local button = lib:GetButton("NodeSight") -- (made once the map is loaded)
+    if button then
+        button.icon:SetDesaturated(not db.collectMap)
+        button.icon:SetAlpha(db.collectMap and 1 or 0.6)
+    end
 end
 
 -- OpenMap's menu (On the map) gets Herbs and Ore. Both off is the world map's symbols off, as
@@ -3510,6 +3834,14 @@ function Stitched.Listen()
     end
 end
 
+-- OpenMap's map shown in place of Blizzard's (its simple look then).
+function ns.OpenMapOn() return Stitched.API() ~= nil end
+-- OpenMap is loaded.
+function ns.OpenMapLoaded()
+    local om = _G.OpenMapAPI
+    return type(om) == "table" and om.major == 1
+end
+
 -- The map OpenMap puts underneath changes as you look around: only the world map drawn again.
 local function MapChanged()
     if Stitched.API() then Run(Refresh) else ns.RefreshNodePins() end
@@ -3523,6 +3855,7 @@ local function HookMap()
     hover:SetScript("OnUpdate", function()
         Run(Hover)
         if Regions.resting or Regions.capped then Run(Regions.Wake) end
+        if Regions.drawing then Run(Regions.Continue) elseif Stitched.queue then Run(Stitched.Prepare) end
     end)
     hover:SetScript("OnHide", HoverGone)
     -- An import in GatherMate2 sends no message, so its places are read again as the map opens;
@@ -3530,7 +3863,6 @@ local function HookMap()
     WorldMapFrame:HookScript("OnShow", function()
         if ns.db.collectGatherMate then ns.RereadNodePins() else ns.RefreshNodePins() end
     end)
-    Regions.MapButton()
     if WorldMapFrame.OnMapChanged then hooksecurefunc(WorldMapFrame, "OnMapChanged", MapChanged) end
     if WorldMapFrame.OnCanvasScaleChanged then hooksecurefunc(WorldMapFrame, "OnCanvasScaleChanged", Regions.Scaled) end
     if WorldMapFrame.OnCanvasPanChanged then hooksecurefunc(WorldMapFrame, "OnCanvasPanChanged", Regions.Panned) end
@@ -3600,6 +3932,7 @@ end
 -- At load, once the saved settings are in use.
 function ns.Collect()
     MakeMinimap()
+    Regions.MapButton()
     HookMap()
     if not hooked then
         local wait = CreateFrame("Frame")
@@ -3701,6 +4034,7 @@ ns.COLLECT_SHAPES, ns.COLLECT_SKILL_LOOKS = SHAPES, SKILL_LOOKS
 ns.COLLECT_ZOOM_LOOKS = { "Symbols", false, false, "Hex tiles", "Mix rings", "One symbol a group", false, "Dots", "Regions" } -- (false: taken out, a saved one goes back to the default)
 ns.COLLECT_MINI_LOOKS = { "Whole symbol", "Hole in the middle", "See-through middle", "Pin" }
 ns.COLLECT_MINI_SHARED = { "The common one", "Split down the middle", "Second as a badge" }
+ns.COLLECT_OPENMAP_ZONES = { "Only the zone you're in", "Your zone and the zones touching it", "Every zone on screen" }
 ns.NODE_LIST, ns.NODE_NEEDS = NODE_LIST, NODE_NEEDS -- (setup's herbs and ore)
 -- The sliders: low, high, step (the compass bar's too).
 ns.COLLECT_RANGES = { collectSize = { 8, 24, 1 }, collectMiniSize = { 8, 40, 1 }, collectOpacity = { 10, 100, 5 }, collectRarePercent = { 0, 50, 5 }, compassWidth = { 200, 1000, 10 }, compassRange = { 50, 500, 25 }, nodeArrowRange = { 50, 1000, 25 }, nodeArrowSize = { 50, 200, 10 } }

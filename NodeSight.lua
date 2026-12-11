@@ -42,6 +42,7 @@ local defaults = {
     skinning = false, -- sparkles on corpses you can skin
     loot = false, -- sparkles on corpses that still have loot
     gameIcons = false, -- keep the game's interact icons while sparkles are on
+    sparkleNames = false, -- the interact target's name over its sparkles
     skillLine = true, -- "Requires Herbalism (15)" in herb and ore tooltips
     popups = true, -- NodeSight's popups (ns.AfterFight)
     switchFinders = false, -- Find Herbs and Find Minerals in turn
@@ -60,15 +61,15 @@ local defaults = {
     switchBattlegrounds = false, -- off, not needed there and it would rather get in the way
     -- Each kind's sparkles (Sparkles.lua's KEYS): style (Sparkles.lua's STYLES),
     -- tint "aarrggbb" (white = none), area size, offset from the plate's bottom,
-    -- and how many at once. Herbs' keys have no prefix.
-    herbStyle = 1, sparkleColor = "ffffffff", size = 100, height = -60, count = 9,
-    oreStyle = 1, oreColor = "ffffffff", oreSize = 100, oreHeight = -60, oreCount = 9,
-    chestsStyle = 1, chestsColor = "ffffffff", chestsSize = 100, chestsHeight = -60, chestsCount = 9,
-    questsStyle = 1, questsColor = "ffffffff", questsSize = 100, questsHeight = -60, questsCount = 9,
-    othersStyle = 1, othersColor = "ffffffff", othersSize = 100, othersHeight = -60, othersCount = 9,
+    -- and how many at once. Herbs' keys have no prefix. Style 27 is Sparkles.
+    herbStyle = 27, sparkleColor = "ffffd84b", size = 100, height = -60, count = 7,
+    oreStyle = 27, oreColor = "ffffd84b", oreSize = 100, oreHeight = -60, oreCount = 7,
+    chestsStyle = 27, chestsColor = "ffffd84b", chestsSize = 100, chestsHeight = -60, chestsCount = 7,
+    questsStyle = 27, questsColor = "ffffd84b", questsSize = 100, questsHeight = -60, questsCount = 7,
+    othersStyle = 27, othersColor = "ffffd84b", othersSize = 100, othersHeight = -60, othersCount = 7,
     bobberStyle = 6, bobberColor = "ffffffff", bobberSize = 100, bobberHeight = 0, bobberCount = 9,
-    skinningStyle = 1, skinningColor = "ffffffff", skinningSize = 100, skinningHeight = -115, skinningCount = 9,
-    lootStyle = 1, lootColor = "ffffffff", lootSize = 100, lootHeight = -115, lootCount = 9,
+    skinningStyle = 27, skinningColor = "ffffd84b", skinningSize = 100, skinningHeight = -115, skinningCount = 7,
+    lootStyle = 27, lootColor = "ffffd84b", lootSize = 100, lootHeight = -115, lootCount = 7,
     brightness = 100, -- sparkle alpha, in percent
     reachLook = false, -- dimmer out of reach, a flash in reach
     combatHide = false, -- no sparkles in combat
@@ -85,7 +86,7 @@ local defaults = {
     minimapButton = true, -- the minimap button (its place: minimapIcon, LibDBIcon's)
     collect = false, -- remember where you gather herbs and ore (Collect.lua)
     collectMap = true, -- and mark those places on the world map
-    collectMapButton = true, -- a button on the world map that shows or hides them
+    collectMapButton = true, -- a button on the world map's edge that shows or hides them (its place: mapIcon)
     collectMinimap = true, -- and on the minimap
     collectShape = 3, -- their shape (SHAPES): round with a gold ring
     collectSize = 19, -- their size on the world map
@@ -107,6 +108,7 @@ local defaults = {
     collectAreas = true, -- close spawns of one herb or ore (a mine) as one symbol with a count
     collectZoomLook = 6, -- the world map at its widest zoom (COLLECT_ZOOM_LOOKS): one symbol a group
     collectMapRare = false, -- the world map: only rare herbs and ore, and everything near you
+    collectOpenMapZones = 1, -- OpenMap's map: your zone (1), it and the zones touching it (2), or every zone in view (3)
     collectMiniFade = true, -- minimap symbols fade toward its edge
     collectCaveNearest = true, -- in a cave (indoors) the minimap shows only the nearest few spawns
     collectSetupDone = false, -- Collecting's setup steps shown once
@@ -434,16 +436,32 @@ local function OnAddonLoaded()
         settings.townOff = true
         settings.townInteractOff = false
     end
+    -- Sparkles (style 27) is a new install's look; a save from before keeps the default it had
+    -- (Twinkle, white, 9 at once) on a kind it has no style for yet.
+    for _, kind in ipairs(ns.KINDS) do
+        local keys = ns.SPARKLE_KEYS[kind]
+        if defaults[keys.style] == 27 and settings[keys.style] == nil then
+            if firstInstall then
+                settings[keys.color2] = ns.SPARKLE_STYLES[27].start.color2
+            else
+                settings[keys.style] = 1
+                if settings[keys.color] == nil then settings[keys.color] = "ffffffff" end
+                if settings[keys.count] == nil then settings[keys.count] = 9 end
+            end
+        end
+    end
     for key, value in pairs(defaults) do
         if settings[key] == nil then settings[key] = value end
     end
     -- Fix saved values the settings can't produce.
     if type(settings.styleLooks) ~= "table" then settings.styleLooks = {} end -- each style's look, per kind (the sparkle window)
     if type(settings.minimapIcon) ~= "table" then settings.minimapIcon = {} end -- the minimap button's place
+    if type(settings.mapIcon) ~= "table" then settings.mapIcon = {} end -- the world map button's place
     if type(settings.collectHidden) ~= "table" then settings.collectHidden = {} end -- herbs and ore not marked, by NODE_LIST entry
     for _, kind in ipairs(ns.KINDS) do
         local keys = ns.SPARKLE_KEYS[kind]
-        settings[keys.color] = tostring(settings[keys.color]):match("^%x%x%x%x%x%x%x%x$") or defaults[keys.color]
+        settings[keys.color] = tostring(settings[keys.color]):match("^%x%x%x%x%x%x%x%x$")
+            or (settings[keys.style] == defaults[keys.style] and defaults[keys.color] or "ffffffff")
         local two = settings[keys.color2]
         settings[keys.color2] = two ~= nil and tostring(two):match("^%x%x%x%x%x%x%x%x$") or nil
         if not ns.StyleFits(settings[keys.style], kind) then settings[keys.style] = defaults[keys.style] end
@@ -547,6 +565,11 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if not NodeSightDB.collectNewsSeen then
             NodeSightDB.collectNewsSeen = true
             if not ns.CollectingOn() then ns.ShowCollectNews() end
+        end
+        -- Once per account, with Collecting on: OpenMap's own setup.
+        if not NodeSightDB.openMapNewsSeen and ns.CollectingOn() and ns.OpenMapLoaded() and not ns.OptionsOnly() then
+            NodeSightDB.openMapNewsSeen = true
+            ns.ShowOpenMapNews()
         end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         -- Free the plate's sparkle frame.
