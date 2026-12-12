@@ -109,6 +109,7 @@ local defaults = {
     collectZoomLook = 6, -- the world map at its widest zoom (COLLECT_ZOOM_LOOKS): one symbol a group
     collectMapRare = false, -- the world map: only rare herbs and ore, and everything near you
     collectOpenMapZones = 1, -- OpenMap's map: your zone (1), it and the zones touching it (2), or every zone in view (3)
+    collectOpenMapLook = 1, -- OpenMap's map: simple round icons (1), or the shape and skill look set for the symbols (2)
     collectMiniFade = true, -- minimap symbols fade toward its edge
     collectCaveNearest = true, -- in a cave (indoors) the minimap shows only the nearest few spawns
     collectSetupDone = false, -- Collecting's setup steps shown once
@@ -147,11 +148,17 @@ local turns = {} -- shared with Switch.lua
 -- Each entry read is a new table from the game, so only those are read again while
 -- the list keeps its length and they're still there.
 local finderAt, finderCount = {}, nil
+-- A read without both finders (the switch can't work then, and tries every tick) is kept
+-- FEW_WAIT seconds; `fresh` (a tracking change, a loading screen) reads again at once.
+local FEW_WAIT = 5
+local few = { at = -math.huge }
 
 -- Active finder kind and the other's tracking index; nil unless exactly one is on.
-local function Finders()
+local function Finders(fresh)
     if not (C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo) then return nil end
     local count = C_Minimap.GetNumTrackingTypes()
+    if not fresh and count == few.count and GetTime() - few.at < FEW_WAIT then return few.on end
+    few.count = nil
     local on, off, active
     if count == finderCount then
         active = 0
@@ -195,6 +202,7 @@ local function Finders()
         -- Remembered only with both finders seen: at a loading screen the list can be
         -- unreadable for a moment, and a list as long would keep that for good.
         if not unsure and found == 2 then finderCount = count end
+        if found < 2 then few.count, few.at, few.on = count, GetTime(), active == 1 and on or nil end
     end
     if active ~= 1 then return nil end
     return on, off

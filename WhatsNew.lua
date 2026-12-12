@@ -51,6 +51,15 @@ end
 local ShowWhatsNew, ShowNotice
 do
     local WHATS_NEW = {
+        { version = "4.1.1",
+            { "New", {
+                { "OpenMap symbols.", "Pick My look to get your own shape and skill colors on OpenMap's map, as on Blizzard's map. It can make OpenMap's map slower. On Collecting's General page" },
+            } },
+            { "Fixes", {
+                { "Sparkles stopping while still turned on.", "The game settings sparkles need could get changed back, often after a flight path, an instance or swapping characters, and sparkles stopped until you turned them off and on. NodeSight now sets them again by itself" },
+                { "Herb/Ore Switch with one profession.", "With only Find Herbs or only Find Minerals, the switch read the whole tracking list several times a second. It now reads it every few seconds" },
+            } },
+        },
         { version = "4.1.0",
             { "New", {
                 { "Sparkles.", "A new style like the game's own loot sparkle: soft gold dots and sharp stars that rise. It's first on every sparkle page, and the default for new installs" },

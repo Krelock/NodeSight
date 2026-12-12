@@ -3261,32 +3261,44 @@ end
 local interactWatch = CreateFrame("Frame")
 interactWatch:RegisterEvent("CVAR_UPDATE")
 interactWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
--- What the window's reasons depend on.
+-- What the window's reasons depend on, and when the settings sparkles need are looked at.
 for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA",
-    "PLAYER_UPDATE_RESTING", "SKILL_LINES_CHANGED" }) do
+    "PLAYER_UPDATE_RESTING", "SKILL_LINES_CHANGED", "VARIABLES_LOADED" }) do
     interactWatch:RegisterEvent(event)
 end
--- Something can turn the Interact Key off again just after a login or reload, before the
--- player could have: set it once more then, and only say so if it happens again.
-local LOGIN_GRACE = 15 -- seconds
-local graceUntil, setAgain = 0, true
-interactWatch:SetScript("OnEvent", function(_, event, name, reload)
-    if not (ns.db and ns.RefusedCVar and ns.InteractOff and ns.AfterFight) then return end -- (a file missing: the addon stays off)
+-- The game's saved settings arriving after login, or another addon, can change back a
+-- setting sparkles need: set again, once they have been set (the first loading screen).
+-- `cvar`: the one just changed, which something that keeps changing it back may only do
+-- a few times in a row.
+local keep = { tries = 3, seconds = 10, count = {}, since = {} }
+local function KeepOn(cvar)
+    if not ns.didSetup or ns.loggingOut or ns.settingUp or not ns.SetupLost() then return end
+    if cvar and not InCombatLockdown() then
+        local now = GetTime()
+        if now - (keep.since[cvar] or -math.huge) > keep.seconds then keep.since[cvar], keep.count[cvar] = now, 0 end
+        if keep.count[cvar] >= keep.tries then return end
+        keep.count[cvar] = keep.count[cvar] + 1
+    end
+    ns.Setup() -- (in a fight: when it ends)
+end
+interactWatch:SetScript("OnEvent", function(_, event, name)
+    if not (ns.db and ns.RefusedCVar and ns.InteractOff and ns.AfterFight and ns.SetupLost) then return end -- (a file missing: the addon stays off)
+    local cvar = event == "CVAR_UPDATE" and not issecretvalue(name) and type(name) == "string" and name:lower()
+    if event ~= "CVAR_UPDATE" then
+        KeepOn()
+    elseif cvar and ns.SetupWants(cvar) then
+        KeepOn(cvar)
+    end
     if window and window:IsShown() then Refresh() end
     if event == "PLAYER_ENTERING_WORLD" then
-        if name or reload then graceUntil, setAgain = GetTime() + LOGIN_GRACE, false end
         TellRefused()
         return TellPlates(true)
     end
     if event == "SKILL_LINES_CHANGED" then TellPlates(true) end -- (Skinning may only be known now)
-    if event ~= "CVAR_UPDATE" or issecretvalue(name) or type(name) ~= "string" then return end
+    if not cvar then return end
     TellRefused()
-    if name:lower() ~= "softtargetinteract" then return end
-    if ns.InteractOff() and not setAgain and not ns.loggingOut and GetTime() <= graceUntil then
-        setAgain = true
-        ns.Setup()
-    end
-    if ns.InteractOff() then
+    -- Still off: something keeps turning it off. (Not while the game loads: it isn't set yet.)
+    if cvar == "softtargetinteract" and ns.didSetup and ns.InteractOff() then
         ns.AfterFight("interact", function() if ns.InteractOff() then ShowNotice(ns.INTERACT_OFF) end end)
     end
 end)

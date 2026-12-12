@@ -2380,7 +2380,7 @@ function Regions.Fill(canvas, own, gm, info, regions, areasOn, dots, level, leve
     end
     local look = CurrentLook()
     look.alpha = 1 -- solid: no node under them on the world map
-    local simple = Regions.Simple()
+    local simple = Regions.Simple() and ns.db.collectOpenMapLook ~= 2 -- (2: the shape and skill look as set)
     if simple then look.shape, look.skill = 2, 4 end -- (round, no skill look)
     local thin = canvas == Canvas() and Stitched.thin or nil -- (never a preview's)
     local zone = shift and shift.zone or Regions.host
@@ -2684,6 +2684,7 @@ end
 
 -- OpenMap's map shows the most symbols, so it has a simple look of its own: each spawn one round
 -- picture with a dark edge, no rings, cuts, groups or areas (the setup's previews keep the look set).
+-- With collectOpenMapLook 2 the symbols keep their own shape and skill look; the rest stays simple.
 function Regions.Simple() return Regions.simple == true and not Spots.sample end
 function Regions.Edge(pin, on)
     if on and not pin.edge then
@@ -4035,6 +4036,7 @@ ns.COLLECT_ZOOM_LOOKS = { "Symbols", false, false, "Hex tiles", "Mix rings", "On
 ns.COLLECT_MINI_LOOKS = { "Whole symbol", "Hole in the middle", "See-through middle", "Pin" }
 ns.COLLECT_MINI_SHARED = { "The common one", "Split down the middle", "Second as a badge" }
 ns.COLLECT_OPENMAP_ZONES = { "Only the zone you're in", "Your zone and the zones touching it", "Every zone on screen" }
+ns.COLLECT_OPENMAP_LOOKS = { "Simple icons", "My look" }
 ns.NODE_LIST, ns.NODE_NEEDS = NODE_LIST, NODE_NEEDS -- (setup's herbs and ore)
 -- The sliders: low, high, step (the compass bar's too).
 ns.COLLECT_RANGES = { collectSize = { 8, 24, 1 }, collectMiniSize = { 8, 40, 1 }, collectOpacity = { 10, 100, 5 }, collectRarePercent = { 0, 50, 5 }, compassWidth = { 200, 1000, 10 }, compassRange = { 50, 500, 25 }, nodeArrowRange = { 50, 1000, 25 }, nodeArrowSize = { 50, 200, 10 } }

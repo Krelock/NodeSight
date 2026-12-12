@@ -496,7 +496,7 @@ local function Handle(event, arg3, arg4)
     elseif event == "MINIMAP_UPDATE_TRACKING" then
         -- Another herbs or ore finder, and not NodeSight's switch: one by hand, so a new way.
         -- Other tracking changes (creatures, treasure) don't count.
-        local kind = ns.Finders()
+        local kind = ns.Finders(true)
         if not switch.pending and kind ~= switch.kind then
             switch.way = 0
             ns.SwitchReset()
@@ -504,7 +504,7 @@ local function Handle(event, arg3, arg4)
         switch.kind = kind
     elseif event == "PLAYER_ENTERING_WORLD" then
         switch.way, switch.lastTick = 0, nil -- a loading screen is no way
-        switch.kind = ns.Finders() -- the finder may have changed meanwhile
+        switch.kind = ns.Finders(true) -- the finder may have changed meanwhile
         switch.mounted = IsSet(IsMounted()) -- it may have changed meanwhile (a secret counts as not mounted)
         ns.SwitchReset()
         ladderDirty = true -- your spells' reach may have changed

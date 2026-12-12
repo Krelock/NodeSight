@@ -63,7 +63,7 @@ for _, key in ipairs({ "collectAreas", "collectRareOnly", "collectRarePercent", 
 end
 for _, key in ipairs({ "collectMinimap", "collectShape", "collectSize", "collectMiniSize", "collectMiniLook", "collectMiniShared", "collectOpacity", "collectSkill", "collectOreRings",
     "collectMerge", "collectOnlyProfession", "collectOnlyTracking", "collectHideGray", "collectZoomLook", "collectMiniFade", "collectCaveNearest",
-    "collectMapNoHerbs", "collectMapNoOre", "collectOpenMapZones" }) do
+    "collectMapNoHerbs", "collectMapNoOre", "collectOpenMapZones", "collectOpenMapLook" }) do
     AFTER[key] = function() ns.RefreshNodePins() end
 end
 
@@ -382,6 +382,9 @@ local function About(page, text, column, other)
     column.top, other.top = -56, -56
 end
 
+-- The red line under Show on while OpenMap's map is in use, by its symbols' look (collectOpenMapLook).
+local OPENMAP_NOTES = { "OpenMap's map: simple icons, overlaps hidden.", "OpenMap's map: your own look can slow it down. Overlaps hidden." }
+
 -- Collecting's General: where the marks come from on the left; where they show, which ones and the
 -- places remembered on the right.
 local function CollectColumns(column, places, page)
@@ -408,7 +411,11 @@ local function CollectColumns(column, places, page)
     Needs(Checkbox(places, "collectMapButton", "Map button", "A button on the world map's edge that shows or hides these symbols. Drag it to move it."), nil, true)
     Needs(Checkbox(places, "collectMapRare", "Rares and near you", "Far from you, the world map shows only rare herbs and ore, such as silver and Kingsblood."),
         function() return ns.db.collectMap == true and not ns.db.collectRareOnly end, true)
-    page.openMapNote = Warning(places, "OpenMap's map: simple icons, overlaps hidden.")
+    page.openMapNote = Warning(places, OPENMAP_NOTES[1])
+    page.openMapLook = Needs(Choices(places, "collectOpenMapLook", "OpenMap symbols", ns.COLLECT_OPENMAP_LOOKS, { "Simple", "My look" }, nil, nil,
+        { "Round icons with a dark edge. They draw fastest on OpenMap's map.",
+            "Your own shape and skill colors, as on Blizzard's map. " .. RED_FONT_COLOR:WrapTextInColorCode("This can make OpenMap's map slower.") }),
+        function() return ns.OpenMapOn() end)
     page.openMapZones = Needs(Choices(places, "collectOpenMapZones", "OpenMap zones", ns.COLLECT_OPENMAP_ZONES, { "My zone", "Nearby", "All in view" },
         "Which zones' herbs and ore OpenMap's map shows. Fewer zones draw faster."), function() return ns.OpenMapOn() end)
     Checkbox(places, "collectMinimap", "Minimap", "The same symbols on the minimap for the places near you. They let the mouse through to the game's own dots.")
@@ -1442,6 +1449,8 @@ local function Refresh(page)
         page.forget:SetEnabled(all > 0)
         page.noGatherMate:SetShown(not inSetup and not ns.GatherMateLoaded())
         page.openMapNote:SetShown(not inSetup and ns.OpenMapOn())
+        page.openMapNote.label:SetText(OPENMAP_NOTES[ns.db.collectOpenMapLook] or OPENMAP_NOTES[1])
+        page.openMapLook:SetShown(not inSetup and ns.OpenMapLoaded())
         page.openMapZones:SetShown(not inSetup and ns.OpenMapLoaded())
     end
     if page.worldPreview then RefreshWorldPreview(page.worldPreview) end

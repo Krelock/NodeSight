@@ -2557,13 +2557,14 @@ end)
 ---------------------------------------------------------------------------
 -- The plates need Enable Interact Key, Interact Key Icons and a wider pick
 -- range. Blizzard doesn't read these CVars through its cache, so setting them
--- doesn't taint. Set at login and loading screens (a change made elsewhere is left
--- until then); changes wait out combat; old values come back when sparkles go off.
+-- doesn't taint. Set at login and loading screens, and again when something else
+-- changes one back (the sparkle window's watcher); changes wait out combat; old
+-- values come back when sparkles go off.
 
 local RANGE = 30 -- yards (default 10)
 
 local WANTED = {
-    { "softTargetInteract", "3", town = true },
+    { "softTargetInteract", "3", town = true, pad = true }, -- (pad: the gamepad UI sets it itself)
     { "SoftTargetIconGameObject", "1" },
     { "SoftTargetInteractArc", "2" }, -- anywhere around you, not only in front
     -- Herbs only show within 15 yards whatever this says, so 15 or more is left as it is
@@ -2576,6 +2577,7 @@ local WANTED = {
     -- one too (hiding its own name), so it's on only while a corpse is the target.
     { "SoftTargetNameplateInteract", "1", corpse = true },
 }
+for _, entry in ipairs(WANTED) do entry.lower = entry[1]:lower() end -- (CVAR_UPDATE's names vary in case)
 local pendingSetup -- a change is waiting for combat to end
 local corpseShown -- the plates setting is on for the corpse you target
 local refused = {} -- cvar: true while the game refuses our value
@@ -2650,12 +2652,15 @@ end
 -- Applies or restores the CVars to match the sparkle settings.
 local function Setup()
     if not Running() then return end
+    ns.didSetup = true -- (from the first loading screen on: the watcher keeps them set)
     if InCombatLockdown() then
         pendingSetup = true
         return
     end
     pendingSetup = nil
+    ns.settingUp = true -- (our own writes aren't someone else's changes)
     if SparklesOn() then ApplySetup() else RestoreSetup() end
+    ns.settingUp = nil
 end
 
 -- A corpse becoming the interact target, or no longer being it; towns.
@@ -2690,6 +2695,28 @@ ns.CarryOverLooks, ns.SparkleLook, ns.SparkleRGB, ns.SparkleColors, ns.SPARKLE_L
 ns.SKILL_COLORS = SKILL_COLORS
 -- Is a Setup waiting for the end of combat?
 function ns.SetupPending() return pendingSetup end
+-- Is this one of the CVars sparkles set (a lower case name)?
+function ns.SetupWants(name)
+    for _, entry in ipairs(WANTED) do
+        if entry.lower == name then return true end
+    end
+    return false
+end
+-- Sparkles are on and a CVar they need isn't as Setup left it (and the game takes our value).
+function ns.SetupLost()
+    if not SparklesOn() then return false end
+    local town, corpse = InTown(), CorpseTargeted()
+    -- With the gamepad UI the game sets the Interact Key at every target change: left to it.
+    local pad = ns.GamepadUI()
+    for _, entry in ipairs(WANTED) do
+        local cvar, value = entry[1], entry[2]
+        local now = C_CVar.GetCVar(cvar)
+        if entry.town and town then value = TownValue(ns.db.saved[cvar] or now) end
+        local unused = entry.npcIcon and (ns.db.gameIcons or not SparkleSwitchesOn()) or entry.corpse and not corpse or entry.pad and pad
+        if not unused and not refused[cvar] and now ~= nil and not Same(now, value) and not Enough(entry, now) then return true end
+    end
+    return false
+end
 -- The first CVar sparkles need that the game refused, or nil.
 function ns.RefusedCVar()
     for _, entry in ipairs(WANTED) do
