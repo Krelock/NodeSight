@@ -10,6 +10,7 @@ local function GamepadUI()
     local style = C_InputInterfaceStyle and C_InputInterfaceStyle.GetCurrentStyle and C_InputInterfaceStyle.GetCurrentStyle()
     return Enum.InputDeviceInterfaceType ~= nil and style == Enum.InputDeviceInterfaceType.Gamepad
 end
+ns.GamepadUI = GamepadUI
 
 -- The sparkle window errored on opening in this version; a new version tries it again.
 local function WindowFailed()
