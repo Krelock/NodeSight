@@ -204,6 +204,7 @@ local function Set(what, value)
     if GENERAL[what] then
         ns.db[what] = value
         if what == "sparkleSound" then ns.SparkleSoundForAll() end
+        if what == "sparkleNames" then ns.SparkleNamesForAll() end
         Changed()
         if what == "gameIcons" or what == "townInteractOff" or what == "cultivation" then ns.Setup() end
         if what == "cultivation" then ns.CultivationRefresh() end
@@ -926,11 +927,11 @@ local function Build()
     names:SetPoint("BOTTOM", box, "TOP", 0, 2)
     names:SetScript("OnClick", function(self)
         PlaySound(self:GetChecked() and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
-        Set("sparkleNames", self:GetChecked())
+        Set(window.tab.key == "general" and "sparkleNames" or "names", self:GetChecked()) -- (on General: for every kind)
     end)
     names.label = Label(icons, "Show names", "GameFontNormal")
     names.label:SetPoint("LEFT", names, "RIGHT", 4, 0)
-    Tooltip(names, "Show names", "Shows the name of the herb, ore or object your Interact Key would use over its sparkles.")
+    Tooltip(names, "Show names", "Shows the name of the herb, ore or object your Interact Key would use over its sparkles. Each kind's page has its own.")
     window.sparkleNames = names
 
     -- The styles.
@@ -2795,7 +2796,15 @@ function Refresh()
     for _, k in ipairs(ns.KINDS) do everything = everything and ns.db[k] == true end
     window.everything:SetChecked(everything)
     window.gameIcons:SetChecked(ns.db.gameIcons)
-    window.sparkleNames:SetChecked(ns.db.sparkleNames)
+    -- Show names: on General, ticked while every kind has them; no box on corpse pages.
+    local names = tab.key ~= "general" and ns.SparkleNames(kind)
+    if tab.key == "general" then
+        names = true
+        for _, k in ipairs(ns.KINDS) do names = names and ns.SparkleNames(k) end
+    end
+    window.sparkleNames:SetChecked(names)
+    window.sparkleNames:SetShown(not NO_NAME[tab.key])
+    window.sparkleNames.label:SetShown(not NO_NAME[tab.key])
     window.gameIcon:SetAtlas(GAME_ICONS[kind])
     local cultivation = window.cultivationIcon and kind == "herbs" and ns.db.cultivation == true
     window.gameIcon:SetShown(ns.db.gameIcons == true and not cultivation)
@@ -2911,7 +2920,7 @@ function Refresh()
     elseif ns.db[kind] or example then -- (the preview's own kind: on Sparkle settings, the last one shown)
         ns.ShowSparkles(window.anchor, kind, nil, { lower = ns.SPARKLE_LOWER[node[1]:lower()], -- the saved look, as a preview
             rare = example == "rare", far = example == "far", tooHard = example == "tooHard",
-            skill = example == "skill" and EXAMPLE_SKILL or nil, name = ns.db.sparkleNames and not NO_NAME[kind] and node[1] or nil })
+            skill = example == "skill" and EXAMPLE_SKILL or nil, name = ns.SparkleNames(kind) and not NO_NAME[kind] and node[1] or nil })
     elseif ns.SparklePreviews[window.anchor] then
         ns.SparklePreviews[window.anchor]:Hide() -- (off: the node alone, as it would be in the world)
     end

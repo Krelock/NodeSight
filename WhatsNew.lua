@@ -51,6 +51,14 @@ end
 local ShowWhatsNew, ShowNotice
 do
     local WHATS_NEW = {
+        { version = "4.1.2",
+            { "Changes", {
+                { "Show names for each kind.", "Each kind's page in the sparkle window now has its own Show names box, so names can show over herbs but not chests. The box on General sets it for every kind" },
+            } },
+            { "Fixes", {
+                { "Herbs in the capitals.", "Every known spawn showed Peacebloom, Silverleaf and other herbs inside Orgrimmar, Stormwind, Ironforge and Thunder Bluff, where none grow. They no longer show on the map or minimap" },
+            } },
+        },
         { version = "4.1.1",
             { "New", {
                 { "OpenMap symbols.", "Pick My look to get your own shape and skill colors on OpenMap's map, as on Blizzard's map. It can make OpenMap's map slower. On Collecting's General page" },

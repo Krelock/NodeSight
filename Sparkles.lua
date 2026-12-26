@@ -109,15 +109,15 @@ local looted = {} -- plate: a corpse whose loot window opened (its sparkles gone
 local KINDS = { "herbs", "ore", "chests", "quests", "others", "bobber", "skinning", "loot" }
 local KEYS = {
     herbs = { style = "herbStyle", color = "sparkleColor", color2 = "sparkleColor2", size = "size", height = "height", count = "count",
-        made = "herbMade", style2 = "herbStyle2", made2 = "herbMade2", glow = "herbNodeGlow", sound = "herbSound" },
+        made = "herbMade", style2 = "herbStyle2", made2 = "herbMade2", glow = "herbNodeGlow", sound = "herbSound", names = "herbNames" },
 }
 -- made: the id of a Sparkle Maker sparkle used instead of the style; style2 or made2: a
 -- second style or sparkle shown with it; glow: a soft glow around the node too (nil is off);
--- sound: its own Sparkle sound (nil follows the one for all).
+-- sound, names: its own Sparkle sound and Show names (nil follows the one for all).
 for _, kind in ipairs({ "ore", "chests", "quests", "others", "bobber", "skinning", "loot" }) do
     KEYS[kind] = { style = kind .. "Style", color = kind .. "Color", color2 = kind .. "Color2", size = kind .. "Size", height = kind .. "Height",
         count = kind .. "Count", made = kind .. "Made", style2 = kind .. "Style2", made2 = kind .. "Made2",
-        glow = kind .. "NodeGlow", sound = kind .. "Sound" }
+        glow = kind .. "NodeGlow", sound = kind .. "Sound", names = kind .. "Names" }
 end
 
 local function Look(kind, what) return ns.db[KEYS[kind or "herbs"][what]] end
@@ -131,6 +131,17 @@ end
 -- The sound for all was changed: no kind has its own any more.
 function ns.SparkleSoundForAll()
     for _, kind in ipairs(KINDS) do ns.db[KEYS[kind].sound] = nil end
+end
+
+-- Whether a kind's sparkles show the name; nil follows sparkleNames, the one for all.
+function ns.SparkleNames(kind)
+    local keys = KEYS[kind]
+    local own = keys and ns.db[keys.names]
+    if own == nil then own = ns.db.sparkleNames end
+    return own == true
+end
+function ns.SparkleNamesForAll()
+    for _, kind in ipairs(KINDS) do ns.db[KEYS[kind].names] = nil end
 end
 
 -- A kind's two colors; with no second color saved, the first twice.
@@ -2060,7 +2071,7 @@ local function ShowSparkles(namePlate, kind, unit, over)
     local name = not over and unit and UnitName(unit)
     if issecretvalue(name) or type(name) ~= "string" then name = nil end
     frame.name = name
-    More.ShowName(frame, over and over.name or name and ns.db.sparkleNames and UnitIsGameObject(unit) and More.Picked(unit) and name)
+    More.ShowName(frame, over and over.name or name and ns.SparkleNames(kind) and UnitIsGameObject(unit) and More.Picked(unit) and name)
     frame.rare = over and over.rare or name and ns.db.rareGlow and RARE[ns.NodeKey(name)] or nil
     frame.far = over and over.far or nil
     frame.lower = over and over.lower or name and LOWER[ns.NodeKey(name)] or nil
