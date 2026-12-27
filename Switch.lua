@@ -1,4 +1,5 @@
 -- NodeSight's finder switch: when to switch Find Herbs and Find Minerals, whether it worked, and the mute of its click.
+-- At the end, the tracking reminder: an icon on screen while no tracking is on.
 
 local _, ns = ...
 
@@ -137,6 +138,16 @@ local function Allowed()
     return not db.switchMounted or IsSet(IsMounted())
 end
 ns.SwitchAllowed = Allowed
+
+-- Is map (yours without one) a capital city's? By ID: Forever's own maps aren't marked as
+-- cities (C_Map.IsCityMap).
+local CAPITALS = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
+local function InCapital(map)
+    map = map or C_Map.GetBestMapForUnit("player")
+    if issecretvalue(map) or map == nil then return false end
+    return CAPITALS[map] == true
+end
+ns.InCapital = InCapital
 
 -- An enemy: attackable, alive, hostile or neutral (no reaction counts too), not a critter.
 -- A secret counts as enemy for its point. Second result: true only for a readable yes from
@@ -384,6 +395,7 @@ function ns.SwitchReady(kind)
     if db.switchPauseBusy and Busy() then return false end -- casting, looting or something on the cursor
     if db.switchPauseStealth and IsSet(IsStealthed()) then return false end -- stealthed
     if db.switchPauseFalling and IsSet(IsFalling()) then return false end -- in the air
+    if db.switchPauseCapitals and InCapital() then return false end -- in a capital city
     -- Just after your own spell or dismounting.
     local after = db.switchAfterCast
     if after > 0 and switch.castAt and GetTime() - switch.castAt < after then return false end
@@ -522,3 +534,146 @@ events:SetScript("OnEvent", function(_, event, _, _, arg3, arg4)
     if switch.stopped then return end
     if not xpcall(Handle, geterrorhandler(), event, arg3, arg4) then switch.stopped = true end
 end)
+
+---------------------------------------------------------------------------
+-- Tracking reminder
+---------------------------------------------------------------------------
+-- While you know Find Herbs, Find Minerals or Find Treasure and no
+-- tracking at all is on, that spell's icon shows on screen; a click turns it on.
+
+local TREASURE = 2481 -- Find Treasure, the dwarves'
+local ICON = 40
+local LOOK_WAIT = 1 -- seconds from an event to the look (a change of tracking turns the old one off first)
+local reminder -- the icon, made when first needed
+local lastSpell -- the last of the three seen on
+local waiting = false
+
+-- The tracking to turn on: its place in the list and its info. nil while any is on, with none
+-- of the three known, or with the list unreadable.
+local function MissingTracking()
+    local best, at, rank
+    for index = 1, C_Minimap.GetNumTrackingTypes() do
+        local info = C_Minimap.GetTrackingInfo(index)
+        if issecretvalue(info) then return nil end
+        local spell = info and info.spellID -- (town services have none)
+        if issecretvalue(spell) then return nil end
+        if spell then
+            local ours = FINDERS[spell] ~= nil or spell == TREASURE
+            if issecretvalue(info.active) then return nil end
+            if info.active then
+                if ours then lastSpell = spell end
+                return nil
+            end
+            -- The one you had on last, else a profession's.
+            local value = ours and (spell == lastSpell and 3 or spell ~= TREASURE and 2 or 1) or 0
+            if value > (rank or 0) then best, at, rank = info, index, value end
+        end
+    end
+    return at, best
+end
+
+local LookSoon
+
+local function Place()
+    reminder:ClearAllPoints()
+    reminder:SetPoint("CENTER", UIParent, "CENTER", ns.db.trackingX, ns.db.trackingY)
+end
+
+local function MakeReminder()
+    -- (made with no parent, then SetParent: the gamepad UI hooks CreateFrame)
+    reminder = CreateFrame("Button", nil, nil)
+    reminder:SetParent(UIParent)
+    reminder:Hide()
+    reminder:SetSize(ICON, ICON)
+    reminder:SetClampedToScreen(true)
+    reminder.icon = reminder:CreateTexture(nil, "ARTWORK")
+    reminder.icon:SetAllPoints()
+    reminder.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- The action buttons' gold glow, breathing.
+    local glow = reminder:CreateTexture(nil, "OVERLAY")
+    glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+    glow:SetBlendMode("ADD")
+    glow:SetVertexColor(1, 0.82, 0)
+    glow:SetPoint("CENTER")
+    glow:SetSize(ICON * 1.75, ICON * 1.75)
+    local breathe = glow:CreateAnimationGroup()
+    breathe:SetLooping("BOUNCE")
+    local alpha = breathe:CreateAnimation("Alpha")
+    alpha:SetFromAlpha(1)
+    alpha:SetToAlpha(0.3)
+    alpha:SetDuration(0.8)
+    breathe:Play()
+    local text = reminder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    text:SetPoint("TOP", reminder, "BOTTOM", 0, -6)
+    text:SetText("Tracking is off")
+    reminder:SetScript("OnClick", function()
+        local index = MissingTracking()
+        if index then C_Minimap.SetTracking(index, true) end
+        LookSoon() -- (it may not have worked, for example during the global cooldown)
+    end)
+    reminder:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.name)
+        GameTooltip:AddLine("Click to turn it on. Drag to move this icon.", 1, 1, 1)
+        GameTooltip:AddLine("To stop this reminder, untick Tracking reminder in NodeSight's settings, under General.", nil, nil, nil, true)
+        GameTooltip:Show()
+    end)
+    reminder:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    reminder:SetScript("OnHide", function(self)
+        self:StopMovingOrSizing()
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    reminder:SetMovable(true)
+    reminder:RegisterForDrag("LeftButton")
+    reminder:SetScript("OnDragStart", reminder.StartMoving)
+    reminder:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local x, y = self:GetCenter()
+        local middleX, middleY = UIParent:GetCenter()
+        if x and y and middleX and middleY then
+            ns.db.trackingX, ns.db.trackingY = math.floor(x - middleX + 0.5), math.floor(y - middleY + 0.5)
+        end
+        Place()
+    end)
+    Place()
+end
+
+local function Look()
+    local index, info
+    -- Not while dead (nothing can be cast) or in a capital.
+    if ns.db.trackingIcon and not IsSet(UnitIsDeadOrGhost("player")) and not InCapital() then index, info = MissingTracking() end
+    if not index then
+        if reminder then reminder:Hide() end
+        return
+    end
+    if not reminder then MakeReminder() end
+    reminder.icon:SetTexture(info.texture)
+    reminder.name = info.name
+    reminder:Show()
+end
+
+function LookSoon()
+    if waiting then return end
+    waiting = true
+    C_Timer.After(LOOK_WAIT, function()
+        waiting = false
+        Look()
+    end)
+end
+
+local REMINDER_EVENTS = { "MINIMAP_UPDATE_TRACKING", "PLAYER_ENTERING_WORLD", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST",
+    "SPELLS_CHANGED", "ZONE_CHANGED_NEW_AREA" }
+local reminderEvents = CreateFrame("Frame")
+reminderEvents:SetScript("OnEvent", function()
+    if reminder and reminder:IsShown() then Look() end -- (gone at once)
+    LookSoon()
+end)
+
+-- At load, and when its setting changes.
+function ns.UpdateTrackingIcon()
+    if not (C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo and C_Minimap.SetTracking) then return end
+    for _, event in ipairs(REMINDER_EVENTS) do
+        if ns.db.trackingIcon then reminderEvents:RegisterEvent(event) else reminderEvents:UnregisterEvent(event) end
+    end
+    if ns.db.trackingIcon then LookSoon() else Look() end
+end

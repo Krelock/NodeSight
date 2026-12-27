@@ -85,6 +85,46 @@ local function SkillLineInfo(get, id)
     if issecretvalue(info) or info ~= nil or not SECOND_LINE[id] then return info end
     return get(SECOND_LINE[id])
 end
+-- Clients without that call. The spells each profession has from its first rank on, for
+-- when the skill list can't tell (a closed header hides its lines).
+local PROFESSION_SPELLS = { [182] = { 2383, 8387 }, [186] = { 2580, 8388 }, [393] = { 8613, 8617, 8618, 10768 } }
+-- Info as above: nil if you don't have the skill, false if the game can't say.
+local function OlderSkillLine(line)
+    if GetProfessions and GetProfessionInfo then
+        local any = false
+        for _, index in pairs({ GetProfessions() }) do
+            local name, _, rank, maxRank, _, _, id, modifier = GetProfessionInfo(index)
+            if issecretvalue(id) then return false end
+            if id == line then
+                -- Retail counts each expansion's skill on its own: not what a node needs here.
+                if WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then rank = nil end
+                return { name = name, rank = rank, maxRank = maxRank, modifier = modifier }
+            end
+            any = any or id ~= nil
+        end
+        if any then return nil end
+    end
+    if not (GetNumSkillLines and GetSkillLineInfo) then return false end -- (Retail)
+    local wanted = C_TradeSkillUI and C_TradeSkillUI.GetTradeSkillDisplayName and C_TradeSkillUI.GetTradeSkillDisplayName(line)
+    if wanted then
+        for i = 1, GetNumSkillLines() do
+            local name, header, _, rank, _, modifier, maxRank = GetSkillLineInfo(i)
+            if not issecretvalue(name) and name == wanted and not header then
+                return { name = name, rank = rank, maxRank = maxRank, modifier = modifier }
+            end
+        end
+    end
+    if not (C_SpellBook and C_SpellBook.IsSpellKnown) then return false end
+    for _, spell in ipairs(PROFESSION_SPELLS[line]) do
+        if C_SpellBook.IsSpellKnown(spell) then return {} end
+    end
+    return nil
+end
+local function SkillInfo(line)
+    local get = C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID
+    if get then return SkillLineInfo(get, line) end
+    return OlderSkillLine(line)
+end
 local NEEDED = {
     herbs = {
         ["earthroot"] = 15, ["mageroyal"] = 50, ["briarthorn"] = 70, ["stranglekelp"] = 85,
@@ -111,19 +151,18 @@ local NEEDED = {
 local skills = {} -- cached skill levels with bonuses (false = unknown)
 local bases, caps = {}, {} -- and without bonuses, and the trained cap; read with skills
 local professions = {} -- localized profession names
-local has, hasAt = {}, {} -- whether you have each kind's profession, and when a "no" was read
+local has, hasAt = {}, {} -- whether you have each kind's profession ("unknown": the game can't say), and when that was read
 local RECHECK = 5 -- seconds a "no" is kept (the skill list may still be loading at login)
 
--- Herbalism or Mining skill including bonuses, or nil. Retail has no such call.
+-- Herbalism or Mining skill including bonuses, or nil.
 local function GatherSkill(kind)
-    local get = C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID
-    local info = get and SkillLineInfo(get, SKILL_LINE[kind])
+    local info = SkillInfo(SKILL_LINE[kind])
     if issecretvalue(info) then
         has[kind] = true
         return nil
     end
     if not info then
-        has[kind], hasAt[kind] = false, GetTime()
+        has[kind], hasAt[kind] = info == false and "unknown", GetTime()
         return nil
     end
     has[kind] = true
@@ -172,18 +211,17 @@ local function SkillLevel(name, kind, color)
 end
 
 -- Whether you have the profession that gathers a kind (Herbalism, Mining, Skinning): false
--- only when the game says you don't; true for other kinds, or when it can't be read (Retail).
+-- only when the game says you don't; true for other kinds, or when it can't be read.
 -- Read with the skill (one call for both), kept until the skills change.
 local SKINNING_LINE = 393
 local function HasProfession(kind)
-    local get = C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID
-    if not (get and (SKILL_LINE[kind] or kind == "skinning")) then return true end
-    if has[kind] ~= nil and (has[kind] or GetTime() - hasAt[kind] < RECHECK) then return has[kind] end
+    if not (SKILL_LINE[kind] or kind == "skinning") then return true end
+    if has[kind] == true or has[kind] ~= nil and GetTime() - hasAt[kind] < RECHECK then return has[kind] ~= false end
     if SKILL_LINE[kind] then
         skills[kind] = GatherSkill(kind) or false
     else
-        local info = SkillLineInfo(get, SKINNING_LINE)
-        if issecretvalue(info) or info ~= nil then has[kind] = true else has[kind], hasAt[kind] = false, GetTime() end
+        local info = SkillInfo(SKINNING_LINE)
+        if issecretvalue(info) or info then has[kind] = true else has[kind], hasAt[kind] = info == false and "unknown", GetTime() end
     end
     return has[kind] ~= false
 end

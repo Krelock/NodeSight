@@ -169,6 +169,9 @@ local function RegisterSettings()
         Checkbox("skillLine", "Required skill in tooltips",
             "Shows the skill a herb or ore needs in its tooltip when your mouse is on it in the world, and on herb and ore items.",
             function() end) -- (tooltips are built again each time they show)
+        Checkbox("trackingIcon", "Tracking reminder",
+            "Shows an icon on your screen while you have no tracking on. Click it to turn Find Herbs, Find Minerals or Find Treasure on.",
+            function() ns.UpdateTrackingIcon() end)
         Checkbox("popups", "Popups",
             "Popups when Enable Interact Key is off or the game needs a restart.",
             function() end)
@@ -211,6 +214,7 @@ local function RegisterSettings()
             UpdateSwitch, 1, Off)
         Checkbox("switchPauseStealth", "Pause while stealthed", "Switching pauses while you're stealthed.", UpdateSwitch)
         Checkbox("switchPauseFalling", "Pause while falling", "Switching pauses while you're in the air, jumping or falling.", UpdateSwitch)
+        Checkbox("switchPauseCapitals", "Pause in capitals", "Switching pauses while you're in a capital city, such as Stormwind or Orgrimmar.", UpdateSwitch)
         Slider("switchAfterCast", "Pause after your own spells (seconds)", 0, 10,
             "Switching pauses this long after your own spells end, and after you dismount, so the switch's global cooldown doesn't get in your way.",
             UpdateSwitch, 1, Off)

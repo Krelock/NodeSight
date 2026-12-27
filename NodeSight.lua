@@ -45,6 +45,8 @@ local defaults = {
     sparkleNames = false, -- the interact target's name over its sparkles
     skillLine = true, -- "Requires Herbalism (15)" in herb and ore tooltips
     popups = true, -- NodeSight's popups (ns.AfterFight)
+    trackingIcon = true, -- an icon on screen while no tracking is on (Switch.lua)
+    trackingX = 0, trackingY = 180, -- its middle, from the screen's middle
     switchFinders = false, -- Find Herbs and Find Minerals in turn
     switchMeasure = 1, -- how the distance between switches is measured: 1 percent, 2 yards, 3 seconds
     switchPercent = 40, -- distance between switches, in percent of the minimap's view radius
@@ -55,6 +57,7 @@ local defaults = {
     switchPauseBusy = true, -- no switch while casting, looting or with something on the cursor
     switchPauseStealth = true, -- no switch while stealthed
     switchPauseFalling = true, -- no switch while jumping or falling
+    switchPauseCapitals = true, -- no switch in the capital cities
     switchAfterCast = 3, -- seconds without a switch after your own spells (0 off)
     switchEnemyYards = 40, -- no switch with an enemy this close targeted (0 off)
     switchWorld = true, switchDungeons = true, switchRaids = true, -- where to switch
@@ -108,7 +111,7 @@ local defaults = {
     collectAreas = true, -- close spawns of one herb or ore (a mine) as one symbol with a count
     collectZoomLook = 6, -- the world map at its widest zoom (COLLECT_ZOOM_LOOKS): one symbol a group
     collectMapRare = false, -- the world map: only rare herbs and ore, and everything near you
-    collectOpenMapZones = 1, -- OpenMap's map: your zone (1), it and the zones touching it (2), or every zone in view (3)
+    collectOpenMapZones = 3, -- OpenMap's map: your zone (1), it and the zones touching it (2), or every zone in view (3)
     collectOpenMapLook = 1, -- OpenMap's map: simple round icons (1), or the shape and skill look set for the symbols (2)
     collectMiniFade = true, -- minimap symbols fade toward its edge
     collectCaveNearest = true, -- in a cave (indoors) the minimap shows only the nearest few spawns
@@ -492,6 +495,11 @@ local function OnAddonLoaded()
         if settings.collectZoomLook == 4 then settings.collectZoomLook = defaults.collectZoomLook end
         settings.collectCalm = true
     end
+    -- OpenMap's map showed only your zone by default: that moves to every zone in view, once.
+    if not settings.collectAllInView then
+        if settings.collectOpenMapZones == 1 then settings.collectOpenMapZones = defaults.collectOpenMapZones end
+        settings.collectAllInView = true
+    end
     -- Collecting's symbols got new looks: saved looks move to them once (Collecting stays on or off as it was).
     if not settings.collectNewLooks then
         for _, key in ipairs({ "collectShape", "collectSize", "collectMiniSize", "collectMiniLook", "collectMiniShared",
@@ -509,7 +517,7 @@ local function OnAddonLoaded()
         local value = tonumber(settings[key]) or defaults[key]
         settings[key] = math.max(range[1], math.min(range[2], value))
     end
-    for _, key in ipairs({ "compassX", "compassY", "nodeArrowX", "nodeArrowY" }) do settings[key] = tonumber(settings[key]) or defaults[key] end
+    for _, key in ipairs({ "compassX", "compassY", "nodeArrowX", "nodeArrowY", "trackingX", "trackingY" }) do settings[key] = tonumber(settings[key]) or defaults[key] end
     for key, range in pairs(ns.SWITCH_RANGES) do
         local value = tonumber(settings[key]) or defaults[key]
         settings[key] = math.max(range[1], math.min(range[2], value))
@@ -527,6 +535,7 @@ local function OnAddonLoaded()
     ns.Compass()
     ns.Arrow()
     ns.FarSparkles()
+    ns.UpdateTrackingIcon()
     if OBJECT_TOOLTIP then TooltipDataProcessor.AddTooltipPostCall(OBJECT_TOOLTIP, OnObjectTooltip) end
     if ITEM_TOOLTIP then TooltipDataProcessor.AddTooltipPostCall(ITEM_TOOLTIP, OnItemTooltip) end
 end

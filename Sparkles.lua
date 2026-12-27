@@ -196,6 +196,28 @@ end
 ---------------------------------------------------------------------------
 -- By the name of the interact icon's texture or atlas: "herb" or "mine".
 
+-- Classic Era has cursor files instead of atlases, and a texture gives a file's number:
+-- the number back to a word Kind knows, with "unable" for the gray one (out of reach).
+More.CURSORS = { GatherHerbs = "herb", Mine = "mine", Skin = "skin", LootAll = "loot", Pickup = "loot", Buy = "buy",
+    Quest = "questinteract", Interact = "interact", Mail = "mail" }
+function More.CursorName(texture)
+    if issecretvalue(texture) or type(texture) ~= "number" or not GetFileIDFromPath then return texture end
+    local names = More.cursorNames
+    if not names then
+        names = {}
+        More.cursorNames = names
+        for file, word in pairs(More.CURSORS) do
+            for start, able in pairs({ [""] = "", Unable = "unable " }) do
+                for _, ending in ipairs({ "", ".blp" }) do
+                    local id = GetFileIDFromPath("Interface\\Cursor\\" .. start .. file .. ending)
+                    if id and id ~= 0 then names[id] = able .. word end
+                end
+            end
+        end
+    end
+    return names[texture]
+end
+
 local function HasName(name, a, b)
     if issecretvalue(name) or type(name) ~= "string" then return false end
     name = name:lower()
@@ -207,7 +229,7 @@ end
 -- A hidden icon counts as "others".
 local function Kind(icon)
     if not icon:IsShown() then return "others" end
-    local texture, atlas = icon:GetTexture(), icon:GetAtlas()
+    local texture, atlas = More.CursorName(icon:GetTexture()), icon:GetAtlas()
     if HasName(texture, "herb") or HasName(atlas, "herb") then return "herbs" end
     if HasName(texture, "mine", "mining") or HasName(atlas, "mine", "mining") then return "ore" end
     if HasName(texture, "skin") or HasName(atlas, "skin") then return "skinning" end
@@ -232,6 +254,23 @@ local function ObjectKind(unit, icon)
     if not probe then probe = CreateFrame("Frame"):CreateTexture() end
     if not SetUnitCursorTexture(probe, unit, nil, true, true) then return "others" end
     return Kind(probe), true
+end
+
+-- Reach by the cursor, for a client without UnitIsInInteractRange: out of reach it is the
+-- gray "unable" one. Asked every frame, so an answer is kept a moment.
+More.REACH_KEPT = 0.1
+More.reachAt, More.reachNear = {}, {}
+function More.CursorReach(unit)
+    if not SetUnitCursorTexture then return true end
+    local now = GetTime()
+    if More.reachAt[unit] and now - More.reachAt[unit] < More.REACH_KEPT then return More.reachNear[unit] end
+    if not probe then probe = CreateFrame("Frame"):CreateTexture() end
+    local near = true
+    if SetUnitCursorTexture(probe, unit, nil, true) then
+        near = not (HasName(More.CursorName(probe:GetTexture()), "unable") or HasName(probe:GetAtlas(), "unable"))
+    end
+    More.reachAt[unit], More.reachNear[unit] = now, near
+    return near
 end
 
 -- The bobber has the plain interact icon. Its object ID (in its GUID) says
@@ -1739,10 +1778,11 @@ local LOOT_WAIT = 1.5
 -- emptied: its sparkles come back.
 local BACK_WAIT = 1.5
 
--- Not secret; anything but false (an object the game won't say about, or a game
--- without the call, like Retail) counts as in reach.
+-- Not secret; anything but false (an object the game won't say about) counts as in reach.
 local function InReach(unit)
-    return not (unit and UnitIsInInteractRange and UnitIsInInteractRange(unit) == false)
+    if not unit then return true end
+    if not UnitIsInInteractRange then return More.CursorReach(unit) end
+    return UnitIsInInteractRange(unit) ~= false
 end
 
 local function Brightness() return (ns.db.brightness or 100) / 100 end
@@ -2575,12 +2615,12 @@ end)
 local RANGE = 30 -- yards (default 10)
 
 local WANTED = {
-    { "softTargetInteract", "3", town = true, pad = true }, -- (pad: the gamepad UI sets it itself)
-    { "SoftTargetIconGameObject", "1" },
-    { "SoftTargetInteractArc", "2" }, -- anywhere around you, not only in front
+    { "softTargetInteract", "3", town = true, pad = true }, -- (pad: left to the gamepad UI, below)
+    { "SoftTargetIconGameObject", "1", pad = true },
+    { "SoftTargetInteractArc", "2", pad = true }, -- anywhere around you, not only in front
     -- Herbs only show within 15 yards whatever this says, so 15 or more is left as it is
     -- (fishing addons set 15 while you fish).
-    { "SoftTargetInteractRange", tostring(RANGE), least = 15 },
+    { "SoftTargetInteractRange", tostring(RANGE), least = 15, pad = true },
     -- NPC interact icons have no plate to hide, so shrink them to 0 (only with a sparkle
     -- switch on: the Cultivation switch alone leaves them, like Blizzard's object plates).
     { "SoftTargetWorldtextSize", "0", npcIcon = true },
@@ -2588,7 +2628,14 @@ local WANTED = {
     -- one too (hiding its own name), so it's on only while a corpse is the target.
     { "SoftTargetNameplateInteract", "1", corpse = true },
 }
-for _, entry in ipairs(WANTED) do entry.lower = entry[1]:lower() end -- (CVAR_UPDATE's names vary in case)
+-- The gamepad UI keeps temporary values of its own over the `pad` ones and the corpse one. They
+-- hide whatever SetCVar writes, and its own do for sparkles, so those are left alone meanwhile;
+-- corpse plates are turned on in its temporary value.
+local Pad = { over = {}, plates = false }
+for _, entry in ipairs(WANTED) do
+    entry.lower = entry[1]:lower() -- (CVAR_UPDATE's names vary in case)
+    Pad.over[entry[1]] = entry.pad or entry.corpse
+end
 local pendingSetup -- a change is waiting for combat to end
 local corpseShown -- the plates setting is on for the corpse you target
 local refused = {} -- cvar: true while the game refuses our value
@@ -2623,8 +2670,18 @@ local function Enough(entry, value)
     return entry.least ~= nil and (tonumber(value) or 0) >= entry.least
 end
 
--- Restores one CVar, unless you changed it since.
+-- Corpse plates with the gamepad UI on: its temporary value is 0.
+function Pad.Plates(cvar, on)
+    if not C_CVar.SetTempCVar or not (on or Pad.plates) then return end
+    local value = on and "1" or "0"
+    if not Same(C_CVar.GetCVar(cvar), value) then C_CVar.SetTempCVar(cvar, value) end
+    Pad.plates = on
+end
+
+-- Restores one CVar, unless you changed it since. One under the gamepad UI's value can't be
+-- read, so it waits until that UI is off.
 local function PutBack(cvar)
+    if Pad.over[cvar] and ns.GamepadUI() then return end
     local old, mine = ns.db.saved[cvar], ns.db.applied[cvar]
     if old ~= nil and mine ~= nil and Same(C_CVar.GetCVar(cvar), mine) then C_CVar.SetCVar(cvar, old) end
     ns.db.saved[cvar], ns.db.applied[cvar] = nil, nil
@@ -2634,12 +2691,18 @@ end
 local function ApplySetup()
     corpseShown = CorpseTargeted()
     townShown = InTown()
+    local pad = ns.GamepadUI()
+    if not pad then Pad.plates = false end -- (its temporary values are gone)
     for _, entry in ipairs(WANTED) do
         local cvar, value = entry[1], entry[2]
         local old = C_CVar.GetCVar(cvar)
         if entry.town and townShown then value = TownValue(ns.db.saved[cvar] or old) end
         refused[cvar] = nil
-        if entry.npcIcon and (ns.db.gameIcons or not SparkleSwitchesOn()) or entry.corpse and not corpseShown then
+        if pad and entry.corpse then
+            Pad.Plates(cvar, corpseShown)
+        elseif pad and entry.pad then
+            -- (left to the gamepad UI)
+        elseif entry.npcIcon and (ns.db.gameIcons or not SparkleSwitchesOn()) or entry.corpse and not corpseShown then
             PutBack(cvar)
         elseif old ~= nil and not Same(old, value) and not Enough(entry, old) then
             C_CVar.SetCVar(cvar, value)
@@ -2656,8 +2719,11 @@ end
 
 local function RestoreSetup()
     corpseShown = false
+    if ns.GamepadUI() then Pad.Plates("SoftTargetNameplateInteract", false) end
     for cvar in pairs(ns.db.saved) do PutBack(cvar) end
-    for cvar in pairs(ns.db.applied) do ns.db.applied[cvar] = nil end
+    for cvar in pairs(ns.db.applied) do
+        if ns.db.saved[cvar] == nil then ns.db.applied[cvar] = nil end
+    end
 end
 
 -- Applies or restores the CVars to match the sparkle settings.
@@ -2677,8 +2743,13 @@ end
 -- A corpse becoming the interact target, or no longer being it; towns.
 local corpseWatch = CreateFrame("Frame")
 corpseWatch:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
+pcall(corpseWatch.RegisterEvent, corpseWatch, "INPUT_DEVICE_INTERFACE_TRANSITION") -- (not in every version of the game)
 for event in pairs(TOWN_EVENTS) do corpseWatch:RegisterEvent(event) end
 corpseWatch:SetScript("OnEvent", function(_, event)
+    if event == "INPUT_DEVICE_INTERFACE_TRANSITION" then
+        C_Timer.After(0, Setup) -- the gamepad UI on or off (after its own handler)
+        return
+    end
     if TOWN_EVENTS[event] then
         if InTown() ~= (townShown or false) then Setup() end
         return
@@ -2717,7 +2788,6 @@ end
 function ns.SetupLost()
     if not SparklesOn() then return false end
     local town, corpse = InTown(), CorpseTargeted()
-    -- With the gamepad UI the game sets the Interact Key at every target change: left to it.
     local pad = ns.GamepadUI()
     for _, entry in ipairs(WANTED) do
         local cvar, value = entry[1], entry[2]

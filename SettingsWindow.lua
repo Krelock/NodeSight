@@ -41,6 +41,7 @@ end
 
 -- What a setting does when it changes (beyond saving it). The switch reads its other settings each tick.
 local AFTER = {
+    trackingIcon = function() ns.UpdateTrackingIcon() end,
     switchFinders = function() ns.SwitchReset() ns.UpdateSwitch() ns.RefreshNodePins() end, -- (Only while tracking counts both kinds while it's on)
     minimapButton = function() if ns.MinimapButtonChanged then ns.MinimapButtonChanged() end end,
     collect = function() ns.UpdateCollect() end,
@@ -202,6 +203,7 @@ local function SwitchLine()
     if not kind then return GRAY, "Turn on Find Herbs or Find Minerals to start." end
     local now = ("Now: %s."):format(C_Spell.GetSpellName(FIND[kind]) or kind)
     if not ns.SwitchAllowed() then return GRAY, now .. " Not switching here (Where, Only while mounted)." end
+    if db.switchPauseCapitals and ns.InCapital() then return GRAY, now .. " Paused in this city." end
     local goal, unit = ns.SwitchGoal()
     if not goal then return GREEN, now .. " Open the minimap once to measure the distance." end
     local left = max(0, goal - (switch.way or 0))
@@ -232,6 +234,8 @@ local function GeneralColumns(column, _, page)
     Header(column, "Options")
     Checkbox(column, "skillLine", "Required skill in tooltips",
         "Shows the skill a herb or ore needs in its tooltip when your mouse is on it in the world, and on herb and ore items.")
+    Checkbox(column, "trackingIcon", "Tracking reminder",
+        "Shows an icon on your screen while you have no tracking on. Click it to turn Find Herbs, Find Minerals or Find Treasure on.")
     Checkbox(column, "popups", "Popups", "Popups when Enable Interact Key is off or the game needs a restart.")
     Checkbox(column, "minimapButton", "Minimap button", "Left click opens these settings, right click turns all sparkles on or off.")
     Checkbox(column, "collecting", "Collecting (Beta)",
@@ -357,6 +361,7 @@ local function SwitchColumns(column, right, page)
         "Switching pauses while you target a living enemy this close, and for a second after you mouse over one. Distances are rough: the game doesn't give exact ones.", YardsOrOff)
     Checkbox(column, "switchPauseStealth", "While stealthed", "Switching pauses while you're stealthed.")
     Checkbox(column, "switchPauseFalling", "While falling", "Switching pauses while you're in the air, jumping or falling.")
+    Checkbox(column, "switchPauseCapitals", "In capitals", "Switching pauses while you're in a capital city, such as Stormwind or Orgrimmar.")
     Slider(column, "switchAfterCast", "After your own spells", 0, 10, 1,
         "Switching pauses this long after your own spells end, and after you dismount, so the switch's global cooldown doesn't get in your way.", SecondsOrOff)
     -- The line, twice a second while the page shows.

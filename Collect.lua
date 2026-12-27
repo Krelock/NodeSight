@@ -1012,15 +1012,23 @@ local function UpdateCollect()
 end
 
 -- Collecting on or off in one go (General's box, the minimap button): on is the places you
--- gather and every known spawn, off is every source.
+-- gather and every known spawn, off is every source. The sources that were on come back.
 function ns.CollectingOn()
     local db = ns.db
     return db.collect == true or db.collectSpawns == true or db.collectGatherMate == true
 end
 function ns.SetCollecting(on)
     local db = ns.db
-    db.collect, db.collectSpawns = on, on
-    if not on then db.collectGatherMate = false end
+    if not on then
+        if ns.CollectingOn() then db.collectWas = { own = db.collect == true, spawns = db.collectSpawns == true, gatherMate = db.collectGatherMate == true } end
+        db.collect, db.collectSpawns, db.collectGatherMate = false, false, false
+    elseif not ns.CollectingOn() then
+        local was = type(db.collectWas) == "table" and db.collectWas or EMPTY
+        local gatherMate = was.gatherMate == true and ns.GatherMateLoaded()
+        local any = was.own == true or was.spawns == true or gatherMate
+        db.collect, db.collectSpawns = not any or was.own == true, not any or was.spawns == true
+        db.collectGatherMate = gatherMate
+    end
     UpdateCollect() -- (it redraws the maps too)
 end
 
@@ -1094,7 +1102,7 @@ local HERB_ICONS = {
     { "gromsblood", "inv_misc_herb_16" }, { "dreamfoil", "inv_misc_herb_dreamfoil" },
     { "golden sansam", "inv_misc_herb_sansamroot" }, { "mountain silversage", "inv_misc_herb_mountainsilversage" },
     { "plaguebloom", "inv_misc_herb_plaguebloom" }, { "icecap", "inv_misc_herb_icecap" },
-    { "black lotus", "inv_misc_herb_blacklotus" }, { "hive thistle", "inv_misc_spineleaf-_01" },
+    { "black lotus", "inv_misc_herb_blacklotus" }, { "hive thistle", 134439 },
     { "demonsage", "inv_misc_herb_heartblossom" }, { "death lotus", "inv_nulllotus_void" },
     { "marefoil", "item_herbc" }, { "stranglevine", "inv_herbalism_70_nightmaredreamleaf" },
     { "frilled lichen", "inv_misc_food_109_honeylichen" }, { "rosecap", "inv_misc_herb_talandrasrose" },
@@ -1210,10 +1218,10 @@ local function NewSymbol(parent, named)
     pin.icon = Smooth(pin:CreateTexture(nil, "ARTWORK"))
     pin.icon:SetAllPoints()
     if named and pin.SetMouseMotionEnabled and pin.SetMouseClickEnabled then
-        pin:SetMouseMotionEnabled(true)
-        pin:SetMouseClickEnabled(false)
         pin:SetScript("OnEnter", PinEnter)
         pin:SetScript("OnLeave", PinLeave)
+        pin:SetMouseMotionEnabled(true)
+        pin:SetMouseClickEnabled(false) -- (after the scripts, which can turn it on)
     end
     return pin
 end
@@ -1221,7 +1229,7 @@ end
 -- A world map symbol: its ring on a frame beside it (pin.back: the game draws a child over its
 -- parent), under every symbol's picture, so touching rings join into one outline. It's sized,
 -- faded and shown with its symbol.
-local function ShowBack(pin) if not pin.flat then pin.back:Show() end end
+local function ShowBack(pin) pin.back:Show() end
 local function HideBack(pin) pin.back:Hide() end
 function MINI.Back(pin)
     if pin.back then return end
@@ -1259,7 +1267,7 @@ local function SizeRing(pin)
     local slim = pin.shape == 4
     if slim and not pin.cut then
         -- Clear outside its square, or the game stretches the circle's edge outward.
-        pin.cut = Smooth((not pin.flat and pin.back or pin):CreateMaskTexture())
+        pin.cut = Smooth((pin.back or pin):CreateMaskTexture())
         pin.cut:SetAtlas("CircleMask", false, nil, nil, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         pin.cut:SetPoint("CENTER", pin.icon, "CENTER")
     end
@@ -1305,7 +1313,7 @@ local function ApplyShape(pin, look)
         if round then pin.icon:AddMaskTexture(pin.mask) else pin.icon:RemoveMaskTexture(pin.mask) end
     end
     if ringed and not pin.ring then
-        pin.ring = Smooth((not pin.flat and pin.back or pin):CreateTexture(nil, "OVERLAY", nil, 1))
+        pin.ring = Smooth((pin.back or pin):CreateTexture(nil, "OVERLAY", nil, 1))
         pin.ring:SetTexture(GOLD_BORDER)
     end
     if pin.ring then
@@ -2317,7 +2325,9 @@ local function Place(canvas, scale, zoom, look, level)
             pin.hidden = hidden
             pin:SetShown(not hidden)
         end
-        if not hidden then
+        if pin.light then
+            Stitched.Put(pin, sym, width, height)
+        elseif not hidden then
             pin:SetScale(size)
             pin.back:SetScale(size)
             if lead then
@@ -2329,9 +2339,9 @@ local function Place(canvas, scale, zoom, look, level)
             end
         end
     end
-    if Regions.drawing and canvas == Canvas() then Regions.PlaceOld(canvas, size, width, height) end
+    if Regions.drawing and canvas == Canvas() then Regions.PlaceOld(canvas, size, width, height, sym) end
     Regions.Layer(canvas, look, width, height, sym, level)
-    if not (Regions.flat and canvas == Canvas()) then Regions.Cells(width, height, size, ns.db.collectSize * size) end
+    if not (pins[1] and pins[1].light) then Regions.Cells(width, height, size, ns.db.collectSize * size) end
     -- The regions' outlines grow with the map.
     for i = 1, glowsUsed do
         local glow = glows[i]
@@ -2380,8 +2390,7 @@ function Regions.Fill(canvas, own, gm, info, regions, areasOn, dots, level, leve
     end
     local look = CurrentLook()
     look.alpha = 1 -- solid: no node under them on the world map
-    local simple = Regions.Simple() and ns.db.collectOpenMapLook ~= 2 -- (2: the shape and skill look as set)
-    if simple then look.shape, look.skill = 2, 4 end -- (round, no skill look)
+    local asSet = ns.db.collectOpenMapLook == 2 and look or nil -- (OpenMap's map: the shape and skill look as set)
     local thin = canvas == Canvas() and Stitched.thin or nil -- (never a preview's)
     local zone = shift and shift.zone or Regions.host
     local function Symbol(key, kind, x, y, gatherMate, area, spot)
@@ -2390,7 +2399,11 @@ function Regions.Fill(canvas, own, gm, info, regions, areasOn, dots, level, leve
         if view and not area and (x < view.l or x > view.r or y < view.t or y > view.b) then return end
         if thin and not Stitched.Room(thin, x, y) then return end
         local pin = thin and Regions.Claim(canvas, key, zone, ox, oy) or Pin(canvas)
-        Regions.Flat(pin, Regions.flat == true and canvas == Canvas())
+        if pin.light then
+            pin.key, pin.x, pin.y, pin.gatherMate, pin.spot, pin.kind = key, x, y, gatherMate, spot, kind
+            Stitched.Dress(pin, key, kind, bright and NodeEntry(key, kind) ~= bright, bright, asSet)
+            return Regions.Breathe()
+        end
         pin.sampleLevel = levels and levels[key] or nil
         pin.key, pin.x, pin.y, pin.gatherMate, pin.area, pin.spot, pin.kind = key, x, y, gatherMate, area, spot, kind
         if dots and not area then
@@ -2405,7 +2418,6 @@ function Regions.Fill(canvas, own, gm, info, regions, areasOn, dots, level, leve
             ApplyLook(pin, key, kind, look)
             if pin.gem ~= gem then MINI.Recheck(pin) end -- (a new part: its cuts put on it too)
         end
-        Regions.Edge(pin, simple and not dots)
         ShowCount(pin, area and area.count > 1 and area.count or nil)
         -- Bright: one node in full, the others faded and under it.
         local faded = bright and NodeEntry(key, kind) ~= bright
@@ -2601,17 +2613,20 @@ function Stitched.Room(thin, x, y)
     cells[cell] = true
     return true
 end
--- OpenMap's Zones shown: nil (every zone in view), or the zones allowed: the one you're in, and
--- with Nearby the ones touching it (their edges within TOUCH of a map's size). Nil too where the
--- game gives you no zone.
+-- OpenMap's Zones shown: nil (every zone in view), or the zones allowed: the one you're in, the
+-- one you look at (host, the map underneath), and with Nearby the ones touching yours (their edges
+-- within TOUCH of a map's size). A cave counts as its zone; a city has next to no herbs or ore of
+-- its own, so there it's the zones touching it. Nil too where the game gives you no zone.
 Stitched.TOUCH = 0.03
-function Stitched.Zones(om)
+function Stitched.Zones(om, host)
     local mode = ns.db.collectOpenMapZones
     if mode ~= 1 and mode ~= 2 then return nil end
     local me = C_Map.GetBestMapForUnit("player")
     if issecretvalue(me) or type(me) ~= "number" then return nil end
-    local allowed = { [me] = true }
-    if mode == 2 then
+    local info = C_Map.GetMapInfo(me)
+    if info and info.mapType == Enum.UIMapType.Micro then me = info.parentMapID end
+    local allowed = { [me] = true, [host] = true }
+    if mode == 2 or ns.InCapital(me) then
         local pad = UNITS * Stitched.TOUCH
         for _, zone in ipairs(FarmMaps(ns.db.collectGatherMate and GatherMate() or nil)) do
             local shift = zone ~= me and Stitched.Shift(om, zone, me)
@@ -2683,22 +2698,231 @@ function Stitched.Others(om, canvas, host, level, dots, view)
 end
 
 -- OpenMap's map shows the most symbols, so it has a simple look of its own: each spawn one round
--- picture with a dark edge, no rings, cuts, groups or areas (the setup's previews keep the look set).
--- With collectOpenMapLook 2 the symbols keep their own shape and skill look; the rest stays simple.
+-- picture with a dark edge, no groups or areas (the setup's previews keep the look set). With
+-- collectOpenMapLook 2 the symbols keep their own shape and skill look; the rest stays simple.
 function Regions.Simple() return Regions.simple == true and not Spots.sample end
-function Regions.Edge(pin, on)
-    if on and not pin.edge then
-        pin.edge = Smooth(pin:CreateTexture(nil, "BACKGROUND"))
-        pin.edge:SetAtlas("CircleMask")
-        pin.edge:SetVertexColor(0.05, 0.04, 0.03, 0.9)
-        pin.edge:SetPoint("CENTER", pin.icon)
+-- A symbol there is one texture, all on one frame (Stitched.layer): the game lays out everything
+-- on the map at each step of a zoom, and frames with a mask and a ring each made that slow.
+-- Nodes.blp has each node's picture round, 8 a row (HERB_ICONS, ORE_ICONS, then a plain herb and
+-- ore), four times: with the dark edge, plain, with the gold ring and with the slim one. Tin's and
+-- iron's own rings are cells 56 and 57 of the last two; the slim rings alone 54 and 55 of the first.
+Stitched.SHEET = "Interface\\AddOns\\NodeSight\\Nodes.blp"
+Stitched.OWN_RING = { ["tin vein"] = 56, ["iron deposit"] = 57 }
+Stitched.lights, Stitched.light, Stitched.sheetCells, Stitched.pointed = {}, false, {}, {}
+Regions.EDGE = 1.2 -- (the dark edge's width over the picture's)
+function Stitched.Cell(key, kind)
+    local cell = Stitched.sheetCells[key]
+    if not cell then
+        cell = #HERB_ICONS + #ORE_ICONS + (kind == "ore" and 1 or 0)
+        for i, entry in ipairs(kind == "ore" and ORE_ICONS or HERB_ICONS) do
+            if key:find(entry[1], 1, true) then
+                cell = i - 1 + (kind == "ore" and #HERB_ICONS or 0)
+                break
+            end
+        end
+        Stitched.sheetCells[key] = cell
     end
-    if pin.edge then
-        if on then pin.edge:SetSize(pin.size * Regions.EDGE, pin.size * Regions.EDGE) end
-        pin.edge:SetShown(on)
+    return cell
+end
+-- A cell of the file on a texture (quarter: 0 edged, 1 plain, 2 gold ring, 3 slim ring).
+function Stitched.Crop(texture, quarter, cell)
+    texture:SetTexture(Stitched.SHEET, nil, nil, "TRILINEAR")
+    local x, y = quarter % 2 * 8 + cell % 8, floor(quarter / 2) * 8 + floor(cell / 8)
+    texture:SetTexCoord(x / 16, (x + 1) / 16, y / 16, (y + 1) / 16)
+end
+-- NodesGold.blp and NodesSlim.blp: the pictures with a ring in the skill's color, five in a row
+-- (SkillColor's 1 to 5), 16 a row. Two nodes with one picture share theirs; the plain ones have none.
+function Stitched.SkillCrop(texture, slim, cell, level)
+    local places = Stitched.skillPlaces
+    if not places then
+        places = {}
+        local seen, count, i = {}, 0, 0
+        for _, list in ipairs({ HERB_ICONS, ORE_ICONS }) do
+            for _, entry in ipairs(list) do
+                if not seen[entry[2]] then seen[entry[2]], count = count, count + 1 end
+                places[i], i = seen[entry[2]], i + 1
+            end
+        end
+        Stitched.skillPlaces = places
+    end
+    if not places[cell] then return false end
+    texture:SetTexture("Interface\\AddOns\\NodeSight\\" .. (slim and "NodesSlim" or "NodesGold") .. ".blp", nil, nil, "TRILINEAR")
+    local at = places[cell] * 5 + level - 1
+    local x, y = at % 16, floor(at / 16)
+    texture:SetTexCoord(x / 16, (x + 1) / 16, y / 16, (y + 1) / 16)
+    return true
+end
+-- What is drawn in a cell is 56 of its 64 wide: the texture's width for something `across` wide.
+function Stitched.Wide(across) return across * 64 / 56 end
+-- How far out a ring reaches, per symbol size.
+function Stitched.Outer(ore, slim) return 1 + ((ore and ORE_RING.width or GOLD_OUTER) - 1) * (slim and SLIM or 1) end
+-- The textures in place of the frames, or the frames again (those not used now hidden).
+function Stitched.Swap(canvas, light)
+    if light ~= Stitched.light then
+        for i = 1, #pins do pins[i]:Hide() end
+        pins, Stitched.lights, Stitched.light = Stitched.lights, pins, light
+    end
+    if not light then return end
+    if not Stitched.layer then
+        Stitched.layer = New("Frame", canvas)
+        Stitched.layer:SetAllPoints(canvas)
+    end
+    Stitched.layer:SetFrameLevel(PinLevel(canvas))
+end
+function Stitched.New()
+    local pin = Smooth(Stitched.layer:CreateTexture(nil, "ARTWORK"))
+    pin.light = true
+    return pin
+end
+-- A texture has no children, so a ring or gem beside one is hidden with it by these.
+function Stitched.Hide(pin)
+    Stitched.hide(pin)
+    if pin.ring then pin.ring:Hide() end
+    if pin.gem then pin.gem:Hide() end
+end
+function Stitched.Part(pin, name)
+    if not pin[name] then
+        pin[name] = Smooth(Stitched.layer:CreateTexture(nil, "ARTWORK"))
+        Stitched.hide = Stitched.hide or pin.Hide
+        pin.Hide = Stitched.Hide
+    end
+    return pin[name]
+end
+-- The ring as a texture of its own: round a picture that is red, or a plain one's in the skill's color.
+function Stitched.Ring(pin, slim, ore, level)
+    local ring = Stitched.Part(pin, "ring")
+    if slim then
+        Stitched.Crop(ring, 0, ore and 55 or 54)
+        pin.ringWide, pin.ringHigh = Stitched.Wide(Stitched.Outer(ore, true)), Stitched.Wide(Stitched.Outer(ore, true))
+        pin.ringX, pin.ringY = 0, 0
+    elseif ore then
+        ring:SetAtlas(ORE_RING.atlas)
+        pin.ringWide, pin.ringHigh, pin.ringX, pin.ringY = ORE_RING.width, ORE_RING.height, 0, 0
+    else
+        ring:SetTexture(GOLD_BORDER)
+        ring:SetTexCoord(0, 1, 0, 1)
+        pin.ringWide, pin.ringHigh = GOLD_SIZE / GOLD_FOR, GOLD_SIZE / GOLD_FOR
+        pin.ringX, pin.ringY = (GOLD_X + GOLD_SIZE / 2) / GOLD_FOR, (GOLD_Y - GOLD_SIZE / 2) / GOLD_FOR
+    end
+    if level then
+        ring:SetDesaturation(1)
+        ring:SetVertexColor(SkillColor(level):GetRGB())
+    elseif ore then
+        ring:SetDesaturation(ORE_RING.gray)
+        ring:SetVertexColor(ore[1], ore[2], ore[3])
+    else
+        ring:SetDesaturation(0)
+        ring:SetVertexColor(1, 1, 1)
     end
 end
-Regions.EDGE = 1.2 -- (the edge's width over the picture's)
+-- A symbol's picture: the simple one, or (look) the shape and skill look set.
+function Stitched.Dress(pin, key, kind, faded, bright, look)
+    local level = look and look.skill ~= 4 and ns.SkillLevel(key, kind) or false
+    local sign = look and look.shape * 100 + look.skill * 10 + (look.oreRings and 1 or 0) or 0
+    if pin.dressed ~= key or pin.dressSign ~= sign or pin.dressLevel ~= level then
+        pin.dressed, pin.dressSign, pin.dressLevel = key, sign, level
+        local shape = look and look.shape or 0
+        local ringed, slim = shape > 2, shape == 4
+        local red = look and look.skill == 1 and level == 1
+        local colored = ringed and look.skill == RING and level
+        local ore = ringed and look.oreRings and ORE_RING.tints[key]
+        local cell = Stitched.Cell(key, kind)
+        local baked = colored and Stitched.SkillCrop(pin, slim, cell, colored)
+        pin.apart = red and ringed or colored and not baked or false
+        if baked then
+            pin.wide = Stitched.Wide(Stitched.Outer(false, slim))
+        elseif shape == 1 then
+            local picture = NodeIcon(key, kind)
+            if picture then
+                pin:SetTexture(picture)
+                pin:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            else
+                pin:SetAtlas(TRACKING[kind])
+            end
+            pin.wide = 1
+        elseif ringed and not pin.apart then
+            Stitched.Crop(pin, slim and 3 or 2, ore and Stitched.OWN_RING[key] or cell)
+            pin.wide = Stitched.Wide(Stitched.Outer(ore, slim))
+        else
+            Stitched.Crop(pin, shape == 0 and 0 or 1, cell)
+            pin.wide = Stitched.Wide(shape == 0 and Regions.EDGE or 1)
+        end
+        if red then pin:SetVertexColor(TOO_HARD[1], TOO_HARD[2], TOO_HARD[3]) else pin:SetVertexColor(1, 1, 1) end
+        if pin.apart then Stitched.Ring(pin, slim, ore, colored) end
+        pin.gemmed = look ~= nil and look.skill == GEM and level ~= false
+        if pin.gemmed then
+            local gem, color = Stitched.Part(pin, "gem"), level == 2 and GEMS.orange
+            gem:SetTexture(GEMS[level])
+            if color then gem:SetVertexColor(color[1], color[2], color[3]) else gem:SetVertexColor(1, 1, 1) end
+        end
+    end
+    local alpha, over = faded and Regions.FADED or 1, bright and not faded and 4 or 0
+    pin:SetAlpha(alpha)
+    pin:SetDrawLayer("ARTWORK", over)
+    if pin.ring then
+        pin.ring:SetShown(pin.apart)
+        pin.ring:SetAlpha(alpha)
+        pin.ring:SetDrawLayer("ARTWORK", over + (look and look.shape == 4 and -1 or 1)) -- (the slim one under the picture)
+    end
+    if pin.gem then
+        pin.gem:SetShown(pin.gemmed)
+        pin.gem:SetAlpha(alpha)
+        pin.gem:SetDrawLayer("ARTWORK", over + 2)
+    end
+    pin:Show()
+    pin.hidden = false
+end
+function Stitched.Put(pin, sym, width, height)
+    pin:SetSize(sym * pin.wide, sym * pin.wide)
+    pin:SetPoint("CENTER", Stitched.layer, "TOPLEFT", pin.x / UNITS * width, -pin.y / UNITS * height)
+    if pin.apart then
+        pin.ring:SetSize(sym * pin.ringWide, sym * pin.ringHigh)
+        pin.ring:SetPoint("CENTER", pin, "CENTER", sym * pin.ringX, sym * pin.ringY)
+    end
+    if pin.gemmed then
+        pin.gem:SetSize(sym * GEM_SIZE, sym * GEM_SIZE)
+        pin.gem:SetPoint("CENTER", pin, "CENTER", sym * GEM_AT, -sym * GEM_AT)
+    end
+    Stitched.sym = sym
+end
+-- The symbol under the mouse has its tooltip, through a frame put on it. The frame takes no
+-- mouse, so the map can be dragged from there.
+function Stitched.Point(x, y)
+    local pointed, frame = Stitched.pointed, Stitched.pointer
+    if x == pointed.x and y == pointed.y then return end
+    if Regions.drawing then return end -- (after the draw)
+    pointed.x, pointed.y = x, y
+    local best, near
+    local placed = Regions.placed
+    local top = GetMouseFoci and GetMouseFoci()[1]
+    local bare = top == WorldMapFrame.ScrollContainer or top == Canvas() -- (nothing else of the map's under the mouse)
+    if bare and Stitched.light and used > 0 and Stitched.sym and placed.width and type(x) == "number" and type(y) == "number" then
+        local half = Stitched.sym * Regions.EDGE / 2
+        for i = 1, used do
+            local pin = pins[i]
+            local dx, dy = (pin.x / UNITS - x) * placed.width, (pin.y / UNITS - y) * placed.height
+            local away = dx * dx + dy * dy
+            if away <= half * half and (not near or away < near) then best, near = pin, away end
+        end
+    end
+    if not best then
+        if frame and frame:IsShown() then
+            frame:Hide()
+            if GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
+        end
+        return
+    end
+    if not frame then
+        frame = New("Frame", Stitched.layer)
+        Stitched.pointer = frame
+    end
+    local same = frame:IsShown() and frame.key == best.key and frame.x == best.x and frame.y == best.y
+    frame.key, frame.x, frame.y, frame.gatherMate, frame.spot = best.key, best.x, best.y, best.gatherMate, best.spot
+    frame:SetSize(Stitched.sym * Regions.EDGE, Stitched.sym * Regions.EDGE)
+    frame:SetPoint("CENTER", best)
+    frame:Show()
+    if not same then PinEnter(frame) end
+end
 
 -- A map's places sorted into square cells PLACE_CELL units wide, so OpenMap's map only looks at the
 -- ones under the view: key, place pairs (a GatherMate2 or known spawn's place negative).
@@ -2746,10 +2970,12 @@ function Regions.Carry(om, host)
     end
 end
 Stitched.SAME = { ax = 1, bx = 0, ay = 1, by = 0 }
-function Regions.PlaceOld(canvas, size, width, height)
+function Regions.PlaceOld(canvas, size, width, height, sym)
     for i = used + 1, #pins do
         local pin = pins[i]
-        if pin.old then
+        if pin.old and pin.light then
+            Stitched.Put(pin, sym, width, height)
+        elseif pin.old then
             pin:SetScale(size)
             pin.back:SetScale(size)
             pin:SetPoint("CENTER", canvas, "TOPLEFT", pin.x / UNITS * width / size, -pin.y / UNITS * height / size)
@@ -2784,7 +3010,7 @@ function Regions.Claim(canvas, key, zone, x, y)
         if pins[i] then
             pin = pins[i]
         elseif #pins < Stitched.MOST * 2 then
-            pin = NewSymbol(canvas, true)
+            pin = Stitched.light and Stitched.New() or NewSymbol(canvas, true)
             pins[i], pin.slot = pin, i
         end
         Regions.free = i
@@ -2798,7 +3024,7 @@ function Regions.Claim(canvas, key, zone, x, y)
         if not other.old then Regions.free = math.min(Regions.free, at) end
     end
     pin.old, pin.zone, pin.ox, pin.oy = false, zone, x, y
-    MINI.Back(pin)
+    if not pin.light then MINI.Back(pin) end
     return pin
 end
 -- OpenMap's map is drawn SLICE_MS at a time, a frame each, so a redraw never holds a frame up:
@@ -2822,16 +3048,6 @@ function Regions.Continue()
         Regions.drawing = nil
         error(err, 0)
     end
-end
--- Each OpenMap symbol is one frame: its ring (if any) on it, with no cuts.
-function Regions.Flat(pin, flat)
-    if (pin.flat or false) == flat then return end
-    MINI.Uncut(pin, 1)
-    pin.flat = flat
-    local holder = flat and pin or pin.back
-    if pin.ring then pin.ring:SetParent(holder) end
-    if pin.cut then pin.cut:SetParent(holder) end
-    pin.back:SetShown(not flat and pin:IsShown())
 end
 -- The view now out of what was drawn (or, `tight`, much smaller than it).
 function Regions.Left(tight)
@@ -2882,7 +3098,8 @@ function Regions.DrawMap()
             mapAreas, mapDots = MapAreas(), MapDots()
             Regions.shown = Regions.Now()
             Regions.drawn = Regions.Around()
-            Regions.flat = Regions.simple
+            Stitched.thin = om and Stitched.Thin(canvas) or nil
+            Stitched.Swap(canvas, Stitched.thin ~= nil)
             if om then
                 Regions.Index()
                 if carried then -- (where they are on this map)
@@ -2890,8 +3107,7 @@ function Regions.DrawMap()
                     Place()
                 end
             end
-            Stitched.thin = om and Stitched.Thin(canvas) or nil
-            Stitched.allowed = om and Stitched.Zones(om) or nil
+            Stitched.allowed = om and Stitched.Zones(om, map) or nil
             local level = PinLevel(canvas)
             if (own or gm) and not (Stitched.allowed and not Stitched.allowed[map]) then
                 local info = MapInfo(map, own, gm)
@@ -2910,6 +3126,7 @@ function Regions.DrawMap()
     for i = used + 1, #pins do pins[i]:Hide() end
     for i = glowsUsed + 1, #glows do glows[i]:Hide() end
     if used == 0 then Regions.Layer(canvas, 1) end
+    Stitched.pointed.x = nil -- (what's under the mouse looked for again)
 end
 
 ---------------------------------------------------------------------------
@@ -3479,6 +3696,9 @@ function MINI.Keep(key, kind, dx, dy, far, second, place)
 end
 
 local function Follow()
+    -- Nothing to mark on this map: looked at again within MINI.CHECK seconds, moving or not.
+    local still, now = MINI.still, GetTime()
+    if MINI.none == version and now - still.at < MINI.CHECK then return end
     -- Moved less than MINI.SLIDE units and turned less than half a unit (UnitPosition, plain numbers,
     -- no table made), with the zoom, shape, size and places the same: the symbols only slide.
     local wx, wy, wz, world = UnitPosition("player")
@@ -3494,7 +3714,6 @@ local function Follow()
     local width = Minimap:GetWidth()
     -- Standing still (the same place, height, facing, zoom, cave and size): nothing to do; the map
     -- and the minimap's shape are looked at again within MINI.CHECK seconds.
-    local still, now = MINI.still, GetTime()
     if wx and wx == still.x and wy == still.y and wz == still.z and world == still.world and facing == still.facing and zoom == still.zoom
         and radius == still.radius and indoors == still.indoors and width == still.width and version == still.version and now - still.at < MINI.CHECK then
         return
@@ -3547,6 +3766,7 @@ local function Follow()
     end
     local own, gm, x, y, width, height
     if type(map) == "number" then own, gm = Sources(map) end
+    MINI.none = not (own or gm) and version or nil
     if own or gm then x, y, width, height = MapPosition(map) end
     if x and facing and not issecretvalue(radius) and type(radius) == "number" and radius > 0 then
         local half = Minimap:GetWidth() / 2
@@ -3707,6 +3927,7 @@ local function AreaAt(u, v) -- (in units)
 end
 local function Hover()
     local x, y = WorldMapFrame:GetNormalizedCursorPosition()
+    Stitched.Point(x, y)
     if x == hovered.x and y == hovered.y then return end
     hovered.x, hovered.y = x, y
     local area
@@ -3724,7 +3945,7 @@ local function Hover()
     end
 end
 local function HoverGone()
-    hovered.area, hovered.x, hovered.y = nil, nil, nil
+    hovered.area, hovered.x, hovered.y, Stitched.pointed.x = nil, nil, nil, nil
     if GameTooltip:IsOwned(hover) then GameTooltip:Hide() end
     Regions.resting, Regions.owed, Regions.capped = nil, nil, nil -- (drawn anew as the map opens)
     Regions.drawing, Stitched.queue = nil, nil

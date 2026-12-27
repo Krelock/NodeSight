@@ -100,6 +100,23 @@ local TABS = {
 local GAME_ICONS = { herbs = "Crosshair_GatherHerbs_64", ore = "Crosshair_Mine_64", chests = "Crosshair_lootall_64",
     quests = "Crosshair_questinteract_64", others = "Crosshair_interact_64", bobber = "Crosshair_interact_64",
     skinning = "Crosshair_Skin_64", loot = "Crosshair_lootall_64" }
+-- Classic Era has no such atlases: its cursor files.
+GAME_ICONS.files = { herbs = "GatherHerbs", ore = "Mine", chests = "LootAll", quests = "Quest", others = "Interact",
+    bobber = "Interact", skinning = "Skin", loot = "LootAll" }
+function GAME_ICONS.Set(texture, kind)
+    if C_Texture.GetAtlasExists(GAME_ICONS[kind]) then
+        texture:SetAtlas(GAME_ICONS[kind])
+    else
+        texture:SetTexture("Interface\\Cursor\\" .. GAME_ICONS.files[kind])
+    end
+end
+-- A layer's eye, open or closed (without the game master's icons: one eye, gray when closed).
+function GAME_ICONS.Eye(texture, off)
+    local own = C_Texture.GetAtlasExists("GM-icon-visible")
+    texture:SetAtlas(not own and "socialqueuing-icon-eye" or off and "GM-icon-visibleDis" or "GM-icon-visible")
+    texture:SetDesaturated(not own and off)
+    texture:SetAlpha(not own and off and 0.5 or 1)
+end
 -- Show names: none over a corpse (its plate has its own).
 local NO_NAME = { skinning = true, loot = true }
 -- Added to the on/off box's tooltip.
@@ -2554,7 +2571,7 @@ function RefreshMaker()
             row.bar:SetShown(picked)
             row.text:SetFontObject(picked and "GameFontHighlight" or off and "GameFontDisable" or "GameFontNormal")
             row.icon:SetAlpha(off and 0.4 or 1)
-            row.eye.art:SetAtlas(off and "GM-icon-visibleDis" or "GM-icon-visible")
+            GAME_ICONS.Eye(row.eye.art, off)
         end
     end
     page.add:SetShown(effects + styles < ns.MADE_MAX_PARTS) -- (hidden when full: the sixth chip takes its place)
@@ -2805,7 +2822,7 @@ function Refresh()
     window.sparkleNames:SetChecked(names)
     window.sparkleNames:SetShown(not NO_NAME[tab.key])
     window.sparkleNames.label:SetShown(not NO_NAME[tab.key])
-    window.gameIcon:SetAtlas(GAME_ICONS[kind])
+    GAME_ICONS.Set(window.gameIcon, kind)
     local cultivation = window.cultivationIcon and kind == "herbs" and ns.db.cultivation == true
     window.gameIcon:SetShown(ns.db.gameIcons == true and not cultivation)
     if window.cultivationIcon then window.cultivationIcon:SetShown(cultivation) end

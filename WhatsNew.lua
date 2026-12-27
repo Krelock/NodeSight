@@ -51,6 +51,25 @@ end
 local ShowWhatsNew, ShowNotice
 do
     local WHATS_NEW = {
+        { version = "4.2.0",
+            { "New", {
+                { "Tracking reminder.", "On by default. An icon shows on your screen while you have no tracking on. Click it to turn Find Herbs, Find Minerals or Find Treasure on. Turn it off in General" },
+                { "Pause in capitals.", "On by default. The Herb/Ore Switch no longer switches while you're in a capital city. In Herb/Ore Switch, under Pauses" },
+            } },
+            { "Changes", {
+                { "OpenMap zones: All in view.", "OpenMap's map now shows herbs and ore in every zone on screen by default. If yours was on My zone it moves over once. Change it on Collecting's General page" },
+                { "OpenMap zones: My zone.", "It now also shows herbs and ore in the zone you're looking at. In a cave it shows the zone the cave is in, and in a capital city the zones around it" },
+                { "Less lag on OpenMap.", "The symbols are much lighter now, so zooming and moving the map is smoother with a lot of them showing. If they look wrong after updating, restart the game" },
+                { "Less CPU.", "The minimap symbols now do almost nothing in zones where you have no herbs or ore to show" },
+                { "Collecting on and off.", "Turning Collecting off and on again brings back the sources you had picked" },
+            } },
+            { "Fixes", {
+                { "Empty OpenMap map.", "With My zone, no herbs or ore showed while you stood in a city or looked at another zone" },
+                { "Dragging OpenMap's map.", "You can now drag the map with your mouse on a symbol" },
+                { "Controller: popup at login.", "With the Gamepad UI on, a popup said something keeps turning off a setting sparkles need" },
+                { "Controller: corpse sparkles.", "Sparkles on corpses you can loot or skin didn't show with the Gamepad UI on" },
+            } },
+        },
         { version = "4.1.2",
             { "Changes", {
                 { "Show names for each kind.", "Each kind's page in the sparkle window now has its own Show names box, so names can show over herbs but not chests. The box on General sets it for every kind" },
