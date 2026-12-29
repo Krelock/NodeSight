@@ -70,7 +70,7 @@ end
 -- The distance between switches: percent of the minimap's view radius, 10 yards at least.
 -- nil until the view radius was readable once; 0 or less counts as unreadable.
 function ns.SwitchDistance(percent)
-    local radius = C_Minimap.GetViewRadius()
+    local radius = (ns.ViewRadius or C_Minimap.GetViewRadius)()
     if not issecretvalue(radius) and type(radius) == "number" and radius > 0 then switch.radius = radius end
     if not switch.radius then return nil end
     return math.max(10, percent / 100 * switch.radius)
@@ -142,6 +142,7 @@ ns.SwitchAllowed = Allowed
 -- Is map (yours without one) a capital city's? By ID: Forever's own maps aren't marked as
 -- cities (C_Map.IsCityMap).
 local CAPITALS = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
+if ns.VERSION then CAPITALS = ns.VERSION.capitals end
 local function InCapital(map)
     map = map or C_Map.GetBestMapForUnit("player")
     if issecretvalue(map) or map == nil then return false end

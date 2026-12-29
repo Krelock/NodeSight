@@ -200,6 +200,9 @@ local function SwitchLine()
         return RED, "Paused for a minute: the last two switches didn't work."
     end
     local kind = ns.Finders()
+    if not kind and ns.VERSION and ns.VERSION.both then
+        return GRAY, "Turn on both Find Herbs and Find Minerals: here the game can track both at once."
+    end
     if not kind then return GRAY, "Turn on Find Herbs or Find Minerals to start." end
     local now = ("Now: %s."):format(C_Spell.GetSpellName(FIND[kind]) or kind)
     if not ns.SwitchAllowed() then return GRAY, now .. " Not switching here (Where, Only while mounted)." end
@@ -398,7 +401,7 @@ local function CollectColumns(column, places, page)
     Checkbox(column, "collect", "Places I gather",
         "Remembers each place you gather a herb or ore. Off: nothing new is remembered and the world map shows no marks; the places remembered are kept.")
     Checkbox(column, "collectSpawns", "Every known spawn",
-        "Marks every known herb and ore spawn in Forever, whether or not you've been there. A known spawn is where one can grow, not one that's up now.")
+        "Marks every known herb and ore spawn " .. (ns.VERSION and ns.VERSION.where or "in Forever") .. ", whether or not you've been there. A known spawn is where one can grow, not one that's up now.")
     local function GatherMate() return ns.GatherMateLoaded() end
     page.gatherMate = Needs(Checkbox(column, "collectGatherMate", "GatherMate2's places", "Marks the herbs and ore GatherMate2 knows too."), GatherMate)
     Needs(Checkbox(column, "collectHideGatherMate", "Hide its own icons", "Turns off GatherMate2's own herb and ore icons while its places show here."),
@@ -547,10 +550,12 @@ local function CompassColumns(column, other, page)
     Needs(Slider(other, "nodeArrowSize", "Size", arrowSize[1], arrowSize[2], arrowSize[3], "How big the arrow is.", Percent100), On("nodeArrow"), true)
     Needs(Checkbox(other, "nodeArrowSkill", "Skill colored ring",
         "Puts a ring around the node in the color of your skill-up chance, as on the map."), On("nodeArrow"), true)
-    Header(other, "Far away sparkles (Beta)")
-    Checkbox(other, "farSparkles", "Show", "A column of sparkles in the world where the arrow would point, within its range. "
-        .. RED_FONT_COLOR:WrapTextInColorCode(ns.FAR_WARNING))
-    Warning(other, ns.FAR_WARNING)
+    if ns.CAN_FAR then
+        Header(other, "Far away sparkles (Beta)")
+        Checkbox(other, "farSparkles", "Show", "A column of sparkles in the world where the arrow would point, within its range. "
+            .. RED_FONT_COLOR:WrapTextInColorCode(ns.FAR_WARNING))
+        Warning(other, ns.FAR_WARNING)
+    end
     page:HookScript("OnShow", function()
         ns.CompassMovable(true)
         ns.ArrowMovable(true)
@@ -782,7 +787,7 @@ local function Dots(setup)
             texture:SetSize(part[2], part[2])
             texture:SetPoint("CENTER")
             local mask = dot:CreateMaskTexture()
-            mask:SetAtlas("CircleMask")
+            ns.SetArt(mask, "CircleMask")
             mask:SetAllPoints(texture)
             texture:AddMaskTexture(mask)
             dot[part[1]] = texture
@@ -828,12 +833,16 @@ end
 -- A step with a box for each herb or ore: ticked ones are marked.
 -- A herb or ore list's boxes, from `top` down, with All and None under them (setup's steps, and
 -- the Herbs and Ore pages).
+-- A list longer than three columns goes on on a next page, with a button for it.
+local LIST_PAGE = 3 * LIST_ROWS
 local function NodeList(step, kind, top)
     step.boxes = {}
     for i, entry in ipairs(ns.NODE_LIST[kind]) do
         local box = New("CheckButton", step, "MinimalCheckboxTemplate")
+        local at = (i - 1) % LIST_PAGE
         box:SetSize(22, 22)
-        box:SetPoint("TOPLEFT", step, "TOPLEFT", LEFT + floor((i - 1) / LIST_ROWS) * LIST_COLUMN, top - (i - 1) % LIST_ROWS * LIST_STEP)
+        box:SetPoint("TOPLEFT", step, "TOPLEFT", LEFT + floor(at / LIST_ROWS) * LIST_COLUMN, top - at % LIST_ROWS * LIST_STEP)
+        box:SetShown(i <= LIST_PAGE)
         local need = ns.NODE_NEEDS[kind][entry]
         box.label = Label(box, ns.Collecting.DisplayName(entry) .. (need and need > 1 and ("  |cff9d9d9d%d|r"):format(need) or ""),
             "GameFontHighlightSmall")
@@ -855,6 +864,16 @@ local function NodeList(step, kind, top)
     step.all:SetPoint("TOPLEFT", step, "TOPLEFT", LEFT, top - LIST_ROWS * LIST_STEP - 10)
     step.none = Button(step, "None", 70, function() All(false) end)
     step.none:SetPoint("LEFT", step.all, "RIGHT", 6, 0)
+    local pages = math.ceil(#step.boxes / LIST_PAGE)
+    if pages < 2 then return end
+    local page = 1
+    step.more = Button(step, "", 110, function()
+        page = page % pages + 1
+        for i, box in ipairs(step.boxes) do box:SetShown(math.ceil(i / LIST_PAGE) == page) end
+        step.more:SetText(("More (%d/%d)"):format(page, pages))
+    end)
+    step.more:SetText(("More (%d/%d)"):format(page, pages))
+    step.more:SetPoint("LEFT", step.none, "RIGHT", 6, 0)
 end
 local function NodeStep(setup, kind)
     local step = Step(setup)
@@ -879,7 +898,7 @@ local function PreviewGround(parent, x, y)
     preview:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     preview.x, preview.y, preview.fit = x, y, 1
     preview.mask = preview:CreateMaskTexture()
-    preview.mask:SetAtlas("CircleMask", false, nil, nil, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    ns.SetArt(preview.mask, "CircleMask", "CLAMPTOBLACKADDITIVE")
     preview.mask:SetAllPoints()
     preview.back = preview:CreateTexture(nil, "BACKGROUND")
     preview.back:SetAllPoints()
@@ -1262,7 +1281,7 @@ local function BuildSetup(page)
     Card(step, "Places I gather", "NodeSight remembers each herb and ore you pick.", { { HERB }, { ORE } },
         "Remembers each place you gather a herb or ore and marks it, from now on.", function() PickSources(1) end)
     Card(step, "Every known spawn", "Every known herb and ore spawn, built in.", { { NOTE } },
-        "Marks every known herb and ore spawn in Forever, whether or not you've been there.", function() PickSources(2) end)
+        "Marks every known herb and ore spawn " .. (ns.VERSION and ns.VERSION.where or "in Forever") .. ", whether or not you've been there.", function() PickSources(2) end)
     Card(step, "Both", "The known spawns and yours, marked once each.", { { HERB }, { NOTE } },
         "Your own places and every known spawn. A place in both is marked once.", function() PickSources(3) end)
     step.sources = true

@@ -343,7 +343,7 @@ function Spots.Replaced(map, nodes, other)
         local places = nodes[row[1]]
         if type(places) == "table" and #places > 0 then
             if not mine then
-                local width, height = C_Map.GetMapWorldSize(map)
+                local width, height = (ns.MapWorldSize or C_Map.GetMapWorldSize)(map)
                 if issecretvalue(width) or issecretvalue(height) or type(width) ~= "number" or type(height) ~= "number"
                     or width <= 0 or height <= 0 then return end
                 reachX = math.min(CELL, math.max(SAME, Spots.NEAR / width * UNITS))
@@ -478,7 +478,9 @@ local NODE_NEEDS = { herbs = {}, ore = {} } -- [entry] = skill needed, where kno
 local function EndsWith(text, ending) return text:sub(-#ending) == ending end
 for _, kind in ipairs(ns.NODE_NEEDED and { "herbs", "ore" } or EMPTY) do -- (none if Names.lua didn't load)
     local list, needs, known = NODE_LIST[kind], NODE_NEEDS[kind], ns.NODE_NEEDED[kind]
-    if kind == "herbs" then
+    if ns.VERSION then
+        for i, entry in ipairs(ns.VERSION[kind]) do list[i] = entry end -- (in its own order)
+    elseif kind == "herbs" then
         for _, herb in ipairs(ns.HERB_ENDINGS) do list[#list + 1] = herb end
     else
         list[1] = "copper vein"
@@ -493,15 +495,18 @@ for _, kind in ipairs(ns.NODE_NEEDED and { "herbs", "ore" } or EMPTY) do -- (non
         end
         needs[entry] = need
     end
-    table.sort(list, function(a, b)
-        local x, y = needs[a] or 1000, needs[b] or 1000
-        if x ~= y then return x < y end
-        return a < b
-    end)
+    if not ns.VERSION then
+        table.sort(list, function(a, b)
+            local x, y = needs[a] or 1000, needs[b] or 1000
+            if x ~= y then return x < y end
+            return a < b
+        end)
+    end
 end
 
 -- A node's entry in NODE_LIST: a herb's by the end of its name, an ore's is its name.
 local function NodeEntry(key, kind)
+    if ns.VERSION and ns.VERSION.entry[key] then return ns.VERSION.entry[key] end
     if kind == "herbs" then
         for _, herb in ipairs(ns.HERB_ENDINGS) do
             if EndsWith(key, herb) then return herb end
@@ -560,6 +565,7 @@ end
 local RARE = { ["silver vein"] = true, ["ooze covered silver vein"] = true, ["gold vein"] = true, ["ooze covered gold vein"] = true,
     ["truesilver deposit"] = true, ["ooze covered truesilver deposit"] = true, ["rich thorium vein"] = true,
     ["ooze covered rich thorium vein"] = true, ["black lotus"] = true }
+for key in pairs(ns.VERSION and ns.VERSION.rare or EMPTY) do RARE[key] = true end
 -- The nodes a map doesn't mark ([key] = true), or nil while the setting is off (`always`: the
 -- world map's own rare ones, worked out anyway).
 local function Common(map, own, gm, always)
@@ -591,7 +597,7 @@ end
 
 -- [key][place] = { keys = { the spot's nodes, the common one first }, at = { [key] = place } }, or nil.
 function Spots.Of(map, own, gm)
-    local width, height = C_Map.GetMapWorldSize(map)
+    local width, height = (ns.MapWorldSize or C_Map.GetMapWorldSize)(map)
     if issecretvalue(width) or issecretvalue(height) or type(width) ~= "number" or type(height) ~= "number"
         or width <= 0 or height <= 0 then return nil end
     local near = Spots.NEAR
@@ -696,6 +702,7 @@ local ORE_AREAS = {
     { "bloodstone", 0.9, 0.15, 0.2 }, { "indurium", 0.6, 0.6, 0.62 }, { "amber", 1, 0.7, 0.15 },
     { "obsidian", 0.6, 0.35, 0.85 }, { "moonstone", 0.6, 0.78, 1 }, { "silver", 0.8, 0.85, 0.92 },
 }
+for i, color in ipairs(ns.VERSION and ns.VERSION.colors or EMPTY) do table.insert(ORE_AREAS, i, color) end
 local oreColors = {} -- (one table a node, so a glow sees when its color changes)
 local function AreaColor(key, kind)
     if kind ~= "ore" then return HERB_AREA end
@@ -838,7 +845,7 @@ local function AreasIn(width, height, own, gm)
 end
 
 local function Areas(map, own, gm)
-    local width, height = C_Map.GetMapWorldSize(map)
+    local width, height = (ns.MapWorldSize or C_Map.GetMapWorldSize)(map)
     if issecretvalue(width) or issecretvalue(height) or type(width) ~= "number" or type(height) ~= "number"
         or width <= 0 or height <= 0 then return nil end
     return AreasIn(width, height, own, gm)
@@ -1058,6 +1065,8 @@ local SLIM = 0.26 -- the slim ring: this share of the ring's width
 -- is 58 of its 80x82 pixels.
 local ORE_RING = { atlas = "CovenantChoice-Offering-Ability-Ring-Necrolord", width = 80 / 58, height = 82 / 58, gray = 0.5,
     tints = { ["tin vein"] = { 0.374, 1, 0.972 }, ["iron deposit"] = { 0.82, 0.55, 0.36 } } }
+-- A version of the game without that ring: the gold one, gray and tinted.
+if ns.ART and ns.ART[ORE_RING.atlas] then ORE_RING.atlas, ORE_RING.gray = nil, 1 end
 -- Colored gem: the original game's gems; it has no orange one, so the yellow one is tinted.
 local GEMS = { "Interface\\Common\\Indicator-Red", "Interface\\Common\\Indicator-Yellow", "Interface\\Common\\Indicator-Yellow",
     "Interface\\Common\\Indicator-Green", "Interface\\Common\\Indicator-Gray", orange = { 1, 0.55, 0.3 } }
@@ -1121,11 +1130,14 @@ local ORE_ICONS = {
 
 -- The item icon for a node's key, or nil.
 local function NodeIcon(key, kind)
+    local icons = ns.VERSION and ns.VERSION.icons
+    if icons and (icons[key] or icons[ns.VERSION.entry[key]]) then return icons[key] or icons[ns.VERSION.entry[key]] end
     for _, entry in ipairs(kind == "ore" and ORE_ICONS or HERB_ICONS) do
         if key:find(entry[1], 1, true) then
             return type(entry[2]) == "number" and entry[2] or "Interface\\Icons\\" .. entry[2]
         end
     end
+    return ns.ART and ns.ART[TRACKING[kind]] -- (without the plain node's atlas: a file)
 end
 
 -- The profession window's colors for a skill-up chance, 1 (too hard) to 5 (none).
@@ -1254,7 +1266,7 @@ local function SizeRing(pin)
     local size, ring = pin.drawn or pin.size, pin.ring
     ring:ClearAllPoints()
     local outer
-    if pin.tint then
+    if pin.tint and ORE_RING.atlas then
         ring:SetSize(size * ORE_RING.width, size * ORE_RING.height)
         ring:SetPoint("CENTER", pin.icon, "CENTER")
         outer = ORE_RING.width
@@ -1268,7 +1280,7 @@ local function SizeRing(pin)
     if slim and not pin.cut then
         -- Clear outside its square, or the game stretches the circle's edge outward.
         pin.cut = Smooth((pin.back or pin):CreateMaskTexture())
-        pin.cut:SetAtlas("CircleMask", false, nil, nil, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        ns.SetArt(pin.cut, "CircleMask", "CLAMPTOBLACKADDITIVE")
         pin.cut:SetPoint("CENTER", pin.icon, "CENTER")
     end
     if slim then
@@ -1305,7 +1317,7 @@ local function ApplyShape(pin, look)
     if round and hole then hole, round = MINI.ROUND[hole], false end
     if round and not pin.mask then
         pin.mask = Smooth(pin:CreateMaskTexture())
-        pin.mask:SetAtlas("CircleMask")
+        ns.SetArt(pin.mask, "CircleMask")
         pin.mask:SetAllPoints(pin.icon)
     end
     if round ~= (pin.round or false) then
@@ -1375,7 +1387,7 @@ local function ApplyLook(pin, key, kind, look)
         local swap = not tint ~= not pin.tint
         pin.tint = tint
         if swap then
-            if tint then
+            if tint and ORE_RING.atlas then
                 pin.ring:SetAtlas(ORE_RING.atlas)
             else
                 pin.ring:SetTexture(GOLD_BORDER)
@@ -1488,10 +1500,10 @@ local function ToDot(pin, key, kind, size)
     end
     if not pin.dotEdge then
         pin.dotEdge = Smooth(pin:CreateTexture(nil, "ARTWORK", nil, 1))
-        pin.dotEdge:SetAtlas("CircleMask")
+        ns.SetArt(pin.dotEdge, "CircleMask")
         pin.dotEdge:SetAllPoints()
         pin.dotFill = Smooth(pin:CreateTexture(nil, "ARTWORK", nil, 2))
-        pin.dotFill:SetAtlas("CircleMask")
+        ns.SetArt(pin.dotFill, "CircleMask")
         pin.dotFill:SetPoint("CENTER")
     end
     pin.dotEdge:SetVertexColor(0, 0, 0, 0.8)
@@ -1850,7 +1862,7 @@ end
 function Regions.Of(info, map)
     if info.regionsVersion ~= version then
         info.regionsVersion = version
-        local width, height = C_Map.GetMapWorldSize(map)
+        local width, height = (ns.MapWorldSize or C_Map.GetMapWorldSize)(map)
         info.regions = false
         if not (issecretvalue(width) or issecretvalue(height)) and type(width) == "number" and type(height) == "number"
             and width > 0 and height > 0 then
@@ -2795,7 +2807,7 @@ function Stitched.Ring(pin, slim, ore, level)
         Stitched.Crop(ring, 0, ore and 55 or 54)
         pin.ringWide, pin.ringHigh = Stitched.Wide(Stitched.Outer(ore, true)), Stitched.Wide(Stitched.Outer(ore, true))
         pin.ringX, pin.ringY = 0, 0
-    elseif ore then
+    elseif ore and ORE_RING.atlas then
         ring:SetAtlas(ORE_RING.atlas)
         pin.ringWide, pin.ringHigh, pin.ringX, pin.ringY = ORE_RING.width, ORE_RING.height, 0, 0
     else
@@ -3246,7 +3258,7 @@ end
 
 -- Your place on a map (0 to 1) and the map's size in yards; nil where unknown.
 local function MapPosition(map)
-    local width, height = C_Map.GetMapWorldSize(map)
+    local width, height = (ns.MapWorldSize or C_Map.GetMapWorldSize)(map)
     if not Plain(width, height) or width <= 0 or height <= 0 then return nil end
     local c = corners[map]
     if c == nil then
@@ -3704,7 +3716,7 @@ local function Follow()
     local wx, wy, wz, world = UnitPosition("player")
     if issecretvalue(wx) or issecretvalue(wy) then wx, wy = nil, nil end
     if issecretvalue(wz) or issecretvalue(world) then wz, world = nil, nil end
-    local radius = C_Minimap.GetViewRadius()
+    local radius = (ns.ViewRadius or C_Minimap.GetViewRadius)()
     if issecretvalue(radius) then radius = nil end
     local facing = C_CVar.GetCVar("rotateMinimap") == "1" and GetPlayerFacing() or 0
     if issecretvalue(facing) then facing = nil end

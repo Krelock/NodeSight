@@ -75,6 +75,7 @@ local defaults = {
     lootStyle = 27, lootColor = "ffffd84b", lootSize = 100, lootHeight = -115, lootCount = 7,
     brightness = 100, -- sparkle alpha, in percent
     reachLook = false, -- dimmer out of reach, a flash in reach
+    reachFlash = false, -- the flash alone
     combatHide = false, -- no sparkles in combat
     wallHide = false, -- sparkles fade while the game dims their plate as out of sight
     instanceHide = false, -- no sparkles in dungeons and raids
@@ -135,6 +136,15 @@ ns.db = db -- shared with the other files
 -- From Names.lua.
 local NodeKind = ns.NodeKind
 local skills, professions, SkillLevel = ns.skills, ns.professions, ns.SkillLevel
+
+-- One of the game's pictures on a texture or a mask (wrap: how a mask ends), or the file in its
+-- place on a version of the game without it (ns.ART: Version.lua, only there).
+function ns.SetArt(region, atlas, wrap)
+    local file = ns.ART and ns.ART[atlas]
+    if file then return region:SetTexture(file, wrap, wrap) end
+    if wrap then return region:SetAtlas(atlas, false, nil, nil, wrap, wrap) end
+    region:SetAtlas(atlas)
+end
 
 ---------------------------------------------------------------------------
 -- Switching finders
@@ -294,7 +304,7 @@ local function OnItemTooltip(tooltip, data)
     if not db.skillLine or issecretvalue(data) or not data then return end
     local id = data.id
     if issecretvalue(id) then return end
-    local node = ITEM_NODES[id]
+    local node = ns.VERSION and ns.VERSION.items[id] or ITEM_NODES[id]
     if not node then return end
     FreshSkills()
     local kind = NodeKind(node)
@@ -397,7 +407,7 @@ NodeSightAPI = {
 -- (NodeSightDB). Quest objects, gathered places and the CVars to put back are always shared.
 local function LoadSettings()
     NodeSightDB = NodeSightDB or {}
-    local SHARED = { learned = true, questObjects = true, saved = true, applied = true, rareNames = true, report = true, nodes = true, made = true, madeTop = true, makerWarned = true, gatherMateShow = true, farNavWas = true } -- (made: the Sparkle Maker's sparkles; farNavWas: an account setting to put back)
+    local SHARED = { learned = true, questObjects = true, saved = true, applied = true, leftOff = true, rareNames = true, report = true, nodes = true, made = true, madeTop = true, makerWarned = true, gatherMateShow = true, farNavWas = true } -- (made: the Sparkle Maker's sparkles; farNavWas: an account setting to put back)
     if type(NodeSightCharDB) ~= "table" then
         NodeSightCharDB = { own = true }
         for key, value in pairs(NodeSightDB) do

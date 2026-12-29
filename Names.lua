@@ -47,6 +47,9 @@ local HERBS = {
     "hive thistle", "demonsage", "death lotus", "marefoil", "stranglevine", "frilled lichen", "rosecap",
     "doom weed", "gloom weed", "moonroot", "nightmare moss", "dreamroot", "star lotus",
 }
+-- Another version of the game's own herbs and ore, in place of these (Nodes.lua, loaded before this file there).
+local VERSION = ns.VERSION
+if VERSION then HERBS = VERSION.herbs end
 
 -- "herbs", "ore", "treasure" or nil.
 local function NodeKind(name)
@@ -55,6 +58,7 @@ local function NodeKind(name)
     local words = 0
     for _ in name:gmatch("%S+") do words = words + 1 end
     if words > MAX_WORDS then return nil end
+    if VERSION and VERSION.kinds[name] then return VERSION.kinds[name] end
     if EndsWith(name, " vein") or EndsWith(name, " deposit") then return "ore" end
     for _, other in ipairs(ORE_OTHER) do
         if EndsWith(name, other) then return "ore" end
@@ -148,6 +152,10 @@ local NEEDED = {
         ["small obsidian chunk"] = 305, ["large obsidian chunk"] = 305,
     },
 }
+if VERSION then
+    NEEDED = { herbs = {}, ore = {} }
+    for name, need in pairs(VERSION.needed) do NEEDED[VERSION.kinds[name]][name] = need end
+end
 local skills = {} -- cached skill levels with bonuses (false = unknown)
 local bases, caps = {}, {} -- and without bonuses, and the trained cap; read with skills
 local professions = {} -- localized profession names
@@ -187,6 +195,7 @@ end
 -- What a herb or ore needs (1 for one known by name but not listed, nil for other
 -- kinds), and your skill (false if unknown).
 local function NodeSkill(name, kind)
+    if VERSION and VERSION.noSkill then return nil end
     local list = NEEDED[kind]
     local need = list and (list[Key(name)] or (NodeKind(name) == kind and 1))
     if not need then return nil end

@@ -1761,8 +1761,9 @@ end
 -- In reach and fading
 ---------------------------------------------------------------------------
 -- With Dimmer out of reach on, sparkles are dimmer while the node is too far
--- to gather, and a flash goes off when you step into reach. Sparkles fade in,
--- fade out while their plate stays, and fade back while you gather the node.
+-- to gather, and a flash goes off when you step into reach (Flash in reach: the
+-- flash alone). Sparkles fade in, fade out while their plate stays, and fade back
+-- while you gather the node.
 
 local REACH_DIM = 0.45 -- alpha while out of reach
 local REACH_HOLD = 0.15 -- a change must last this long (no flicker at the edge)
@@ -1941,7 +1942,7 @@ local function PutGlow(frame, S)
     Put(frame, frame.under, 0, GLOW_Y * S, GLOW_WIDE * S, GLOW_TALL * S, alpha)
 end
 
--- Runs while a frame has something to move: a drawn style, Dimmer out of reach,
+-- Runs while a frame has something to move: a drawn style, the reach looks,
 -- a rare node's glow, a fade or a flash. It stops itself when nothing is left.
 local function Animate(frame, elapsed)
     -- The window's small tiles (a dozen or more at once) are drawn less often: over.every seconds.
@@ -1962,7 +1963,8 @@ local function Animate(frame, elapsed)
         second.clock = second.clock + elapsed
         secondDraw(second, second.parts[second.style.name], FrameLook(second, "size"), elapsed, second.clock)
     end
-    if ns.db.reachLook then UpdateReach(frame, elapsed) end
+    local reach = ns.db.reachLook or ns.db.reachFlash
+    if reach then UpdateReach(frame, elapsed) end
     if ns.db.wallHide then UpdateWall(frame, elapsed) end
     local gatherGoal = frame.gathering and ns.db.gatherDim and 1 or 0
     frame.fade = Toward(frame.fade, frame.leaving and 0 or 1, elapsed / (frame.leaving and FADE_TIME or APPEAR_TIME))
@@ -1992,7 +1994,7 @@ local function Animate(frame, elapsed)
     end
     frame:SetAlpha(FrameAlpha(frame))
     if frame.leaving and frame.fade == 0 then return Recycle(frame) end
-    if not (style.Draw or secondDraw or ns.db.reachLook or ns.db.wallHide or frame.glowing or frame.burstAge or frame.leaving
+    if not (style.Draw or secondDraw or reach or ns.db.wallHide or frame.glowing or frame.burstAge or frame.leaving
         or frame.harvestAge or (frame.castDone and not frame.harvested) or frame.backAt or frame.fade < 1 or frame.gather ~= gatherGoal) then
         frame:SetScript("OnUpdate", nil)
     end
@@ -2101,6 +2103,8 @@ local function ShowSparkles(namePlate, kind, unit, over)
     if not frame then
         frame = not over and table.remove(spare) or NewSparkles()
         frame:SetParent(namePlate)
+        -- The game dims the plates you don't face, which halves the brighter styles on a controller.
+        frame:SetIgnoreParentAlpha(not over and ns.GamepadUI() == true)
         frames[namePlate] = frame
         frame.near, frame.reach, frame.held, frame.burstAge = InReach(unit), InReach(unit) and 1 or 0, 0, nil
         frame.fade, frame.gather, frame.gathering = over and 1 or 0, 0, nil
@@ -2309,6 +2313,17 @@ local function SetHidden(unitFrame, hide)
     hidden[unitFrame] = hide or nil
 end
 
+-- Plater draws an interact icon of its own, on the plate and out of its parents' alpha
+-- (it never sets the icon's own), so that one is faded with the game's.
+More.faded = {} -- plate: Plater's icon on it is faded out
+function More.FadePlater(namePlate, hide)
+    local frame = namePlate.unitFramePlater
+    local icon = frame and frame.softInteractIcon
+    if not icon or hide == (More.faded[namePlate] == true) then return end
+    icon:SetAlpha(hide and 0 or 1)
+    More.faded[namePlate] = hide or nil
+end
+
 -- Name only: every part of a unit frame but its name faded out (Blizzard never
 -- sets these parts' alpha). The target highlight ignores its parent's alpha.
 local BARE_PARTS = { "HealthBarsContainer", "CastBarsContainer", "PlayerLevelDiffFrame", "LevelFrame",
@@ -2331,7 +2346,7 @@ end
 
 -- Nothing to do: sparkles off and nothing of ours on any plate.
 local function Idle()
-    return not SparklesOn() and not next(hidden) and not next(bare) and not next(sparkles)
+    return not SparklesOn() and not next(hidden) and not next(bare) and not next(sparkles) and not next(More.faded)
         and not (ns.cultivationIcons and next(ns.cultivationIcons))
 end
 
@@ -2488,10 +2503,29 @@ local function Corpse(unit)
     return not issecretvalue(player) and not player
 end
 
+-- With the gamepad UI on, the corpse you target can have a button's icon, or none yet (one
+-- someone else killed): told by the mouse's icon, its loot, then the tooltip's "Skinnable".
+function More.CorpseSign(unit)
+    local picked = UnitIsUnit(unit, "softinteract")
+    if issecretvalue(picked) or not picked then return end
+    if not probe then probe = CreateFrame("Frame"):CreateTexture() end
+    local kind = SetUnitCursorTexture and SetUnitCursorTexture(probe, unit, nil, true, false) and Kind(probe)
+    if kind == "skinning" or kind == "loot" then return kind end
+    local loot = UnitHasLootInteraction and UnitHasLootInteraction(unit)
+    if not issecretvalue(loot) and loot then return "loot" end
+    local data = C_TooltipInfo and C_TooltipInfo.GetUnit(unit)
+    if issecretvalue(data) or not data or issecretvalue(data.lines) or not data.lines then return end
+    for _, line in ipairs(data.lines) do
+        local text = line.leftText
+        if not issecretvalue(text) and text ~= nil and text == UNIT_SKINNABLE_LEATHER then return "skinning" end
+    end
+end
+
 -- A corpse sparkles with the loot icon (still to loot) or the skinning icon (looted, to skin).
 local function CorpseKind(unit, icon)
     local kind = ObjectKind(unit, icon)
-    return (kind == "skinning" or kind == "loot") and kind or "plain"
+    if kind == "skinning" or kind == "loot" then return kind end
+    return ns.GamepadUI() and More.CorpseSign(unit) or "plain"
 end
 
 -- A friendly NPC's plate that shows only because it is your interact target.
@@ -2537,6 +2571,7 @@ local function Update(unit)
         extra[namePlate] = true
         if hidden[unitFrame] then SetHidden(unitFrame, false) end
         SetBare(unitFrame, true)
+        More.FadePlater(namePlate, not ns.db.gameIcons)
         ns.HideCultivation(namePlate)
         return HideSparkles(namePlate)
     end
@@ -2545,11 +2580,13 @@ local function Update(unit)
     if (object or corpse) and SparklesOn() then
         -- Hide every object plate (alpha only; not for the Cultivation icon alone); sparkle
         -- herbs, ore and, if set, others.
-        if not ns.db.gameIcons and SparkleSwitchesOn() then
+        local noIcon = not ns.db.gameIcons and SparkleSwitchesOn() == true
+        if noIcon then
             SetHidden(unitFrame, true)
         elseif hidden[unitFrame] then
             SetHidden(unitFrame, false)
         end
+        More.FadePlater(namePlate, noIcon)
         local hide = ns.db.combatHide and UnitAffectingCombat("player") or ns.db.instanceHide and IsInInstance()
         -- A gathered node loses its gathering icon as it goes: its finish plays out in its own look.
         local gathered = sparkles[namePlate]
@@ -2571,6 +2608,7 @@ local function Update(unit)
         if Mine(kind) and not hide then ShowSparkles(namePlate, kind, unit) else HideSparkles(namePlate, true) end
     else
         if hidden[unitFrame] then SetHidden(unitFrame, false) end
+        More.FadePlater(namePlate, false)
         ns.HideCultivation(namePlate)
         HideSparkles(namePlate)
     end
@@ -2609,18 +2647,20 @@ end)
 -- The plates need Enable Interact Key, Interact Key Icons and a wider pick
 -- range. Blizzard doesn't read these CVars through its cache, so setting them
 -- doesn't taint. Set at login and loading screens, and again when something else
--- changes one back (the sparkle window's watcher); changes wait out combat; old
--- values come back when sparkles go off.
+-- changes one back (the sparkle window's watcher), unless you turned it off yourself;
+-- changes wait out combat; old values come back when sparkles go off.
 
-local RANGE = 30 -- yards (default 10)
-
+-- `off`: one you can turn off in the options (a value under it is off). `far`: how far
+-- nameplates show, also other addons' to set.
 local WANTED = {
-    { "softTargetInteract", "3", town = true, pad = true }, -- (pad: left to the gamepad UI, below)
-    { "SoftTargetIconGameObject", "1", pad = true },
-    { "SoftTargetInteractArc", "2", pad = true }, -- anywhere around you, not only in front
-    -- Herbs only show within 15 yards whatever this says, so 15 or more is left as it is
-    -- (fishing addons set 15 while you fish).
-    { "SoftTargetInteractRange", tostring(RANGE), least = 15, pad = true },
+    { "softTargetInteract", "3", town = true, pad = true, off = 2 }, -- (pad: left to the gamepad UI, below)
+    { "SoftTargetIconGameObject", "1", pad = true, off = 1 }, -- (without it objects get no plate)
+    { "SoftTargetInteractArc", "2", temp = true }, -- anywhere around you, not only in front
+    -- Yards (default 10). Herbs only show within 15 whatever this says, corpses and bobbers from
+    -- farther; 15 or more is left as it is (fishing addons set 15 while you fish).
+    { "SoftTargetInteractRange", "60", least = 15, temp = true },
+    { "nameplateGameObjectMaxDistance", "60", least = 60, off = 60, far = true },
+    { "nameplateMaxDistance", "60", least = 60, off = 60, far = true, corpses = true }, -- (only for corpse sparkles)
     -- NPC interact icons have no plate to hide, so shrink them to 0 (only with a sparkle
     -- switch on: the Cultivation switch alone leaves them, like Blizzard's object plates).
     { "SoftTargetWorldtextSize", "0", npcIcon = true },
@@ -2628,13 +2668,13 @@ local WANTED = {
     -- one too (hiding its own name), so it's on only while a corpse is the target.
     { "SoftTargetNameplateInteract", "1", corpse = true },
 }
--- The gamepad UI keeps temporary values of its own over the `pad` ones and the corpse one. They
--- hide whatever SetCVar writes, and its own do for sparkles, so those are left alone meanwhile;
--- corpse plates are turned on in its temporary value.
-local Pad = { over = {}, plates = false }
+-- The gamepad UI keeps temporary values of its own over the `pad` and `temp` ones and the corpse
+-- one, which hide whatever SetCVar writes. Its `pad` ones do for sparkles and are left alone; the
+-- others are set in the temporary value too.
+local Pad = { over = {}, temp = {}, got = {} } -- temp: that UI's value; got: what the game made of ours
 for _, entry in ipairs(WANTED) do
     entry.lower = entry[1]:lower() -- (CVAR_UPDATE's names vary in case)
-    Pad.over[entry[1]] = entry.pad or entry.corpse
+    Pad.over[entry[1]] = entry.pad or entry.temp or entry.corpse
 end
 local pendingSetup -- a change is waiting for combat to end
 local corpseShown -- the plates setting is on for the corpse you target
@@ -2642,6 +2682,15 @@ local refused = {} -- cvar: true while the game refuses our value
 
 local function CorpseTargeted()
     return (Mine("skinning") or Mine("loot")) and UnitExists("softinteract") and Corpse("softinteract") or false
+end
+
+-- Corpse plates wanted? With the gamepad UI on, one turned on once a corpse is your target can
+-- come too late (not at all in a fight), so they stay on but in towns and for the NPC or player
+-- you target.
+function Pad.Corpses()
+    if CorpseTargeted() then return true end
+    if not ns.GamepadUI() or IsResting() == true or not (Mine("skinning") or Mine("loot")) then return false end
+    return (not UnitExists("softinteract") or UnitIsGameObject("softinteract") or UnitCanAttack("player", "softinteract")) and true or false
 end
 
 -- Corpse sparkles on, but the game gives a corpse no plate with enemy nameplates off.
@@ -2665,17 +2714,28 @@ local function Same(a, b)
     return a == b or (tonumber(a) ~= nil and tonumber(a) == tonumber(b))
 end
 
--- A value that does as well as ours (a range of at least `least`).
+-- The value an entry is set to now; nil: none.
+function Pad.Value(entry)
+    if entry.corpses and not (Mine("skinning") or Mine("loot")) then return end
+    return entry[2]
+end
+
+-- A value that does as well as ours (a range of at least `least`, or as far as the game goes).
 local function Enough(entry, value)
+    if Pad.got[entry[1]] and Same(value, Pad.got[entry[1]]) then return true end
     return entry.least ~= nil and (tonumber(value) or 0) >= entry.least
 end
 
--- Corpse plates with the gamepad UI on: its temporary value is 0.
-function Pad.Plates(cvar, on)
-    if not C_CVar.SetTempCVar or not (on or Pad.plates) then return end
-    local value = on and "1" or "0"
-    if not Same(C_CVar.GetCVar(cvar), value) then C_CVar.SetTempCVar(cvar, value) end
-    Pad.plates = on
+-- With the gamepad UI on: a setting's temporary value, or (nil) the one that UI gave it again.
+function Pad.Temp(cvar, value)
+    local now, own = C_CVar.GetCVar(cvar), Pad.temp[cvar]
+    if not C_CVar.SetTempCVar or now == nil or value == nil and own == nil then return end
+    if value == nil then
+        value, Pad.temp[cvar] = own, nil
+    elseif not Same(now, value) then
+        Pad.temp[cvar] = own or now
+    end
+    if not Same(now, value) then C_CVar.SetTempCVar(cvar, value) end
 end
 
 -- Restores one CVar, unless you changed it since. One under the gamepad UI's value can't be
@@ -2687,29 +2747,110 @@ local function PutBack(cvar)
     ns.db.saved[cvar], ns.db.applied[cvar] = nil, nil
 end
 
+-- The ones you turned off yourself stay off: ns.db.leftOff[cvar], until they are on again.
+local Yours = { loaded = math.huge } -- loaded: when the last loading screen ended
+function Yours.Off(entry, value)
+    return entry.off ~= nil and (tonumber(value) or 0) < entry.off
+end
+function Yours.Left(entry, value)
+    local left = ns.db.leftOff
+    if not left or not left[entry[1]] then return false end
+    if Yours.Off(entry, value) then return true end
+    left[entry[1]] = nil
+    return false
+end
+
+-- A change is yours while the game's options or Plater's are open; anything else that
+-- changes one (saved settings loading, another addon) is set right.
+function Yours.OptionsOpen()
+    local plater = _G.PlaterOptionsPanelFrame
+    return SettingsPanel ~= nil and SettingsPanel:IsShown() or plater ~= nil and plater:IsShown()
+end
+
+-- On the next frame: the options set several at once, and the gamepad UI, turned on
+-- there too, brings values of its own.
+function Yours.Look()
+    Yours.due = nil
+    local off
+    for _, entry in ipairs(WANTED) do
+        local cvar, changed = entry[1], entry.changed
+        local now = C_CVar.GetCVar(cvar)
+        entry.changed = nil
+        if changed and SparklesOn() and (entry.far or not ns.GamepadUI()) and not (entry.town and InTown())
+            and Yours.Off(entry, now) and not Same(now, ns.db.applied[cvar]) then
+            ns.db.leftOff = ns.db.leftOff or {}
+            ns.db.leftOff[cvar] = true
+            ns.db.saved[cvar], ns.db.applied[cvar] = nil, nil -- (nothing to put back over it)
+            off = off or not entry.far
+        end
+    end
+    if ns.SetupLost() then ns.Setup() end
+    if off then ns.WarnLeftOff() end
+end
+
+-- Is this change of a CVar (a lower case name) one you may be making? (How far nameplates
+-- show: any change once the game has loaded, as nameplate addons have settings for it.)
+function ns.YourChange(name)
+    if not ns.didSetup or ns.loggingOut or ns.settingUp or not SparklesOn() then return false end
+    local open = Yours.OptionsOpen()
+    for _, entry in ipairs(WANTED) do
+        if entry.off and entry.lower == name and (open or entry.far and GetTime() - Yours.loaded > 10) then
+            entry.changed = true
+            if not Yours.due then
+                Yours.due = true
+                C_Timer.After(0, Yours.Look)
+            end
+            return true
+        end
+    end
+    return false
+end
+
+-- Interact Key Icons left off, so objects get no plate to sparkle on.
+function ns.IconsLeftOff()
+    local left = ns.db.leftOff
+    return left ~= nil and left.SoftTargetIconGameObject == true and SparklesOn() and not ns.GamepadUI()
+end
+
+-- The Enable buttons: on again, whoever turned them off.
+function ns.TurnInteractOn()
+    for _, entry in ipairs(WANTED) do
+        if ns.db.leftOff and not entry.far then ns.db.leftOff[entry[1]] = nil end
+    end
+    ns.Setup()
+end
+
 -- Sets each needed CVar, saving the old value.
 local function ApplySetup()
-    corpseShown = CorpseTargeted()
+    corpseShown = Pad.Corpses()
     townShown = InTown()
     local pad = ns.GamepadUI()
-    if not pad then Pad.plates = false end -- (its temporary values are gone)
+    if not pad then wipe(Pad.temp) end -- (its temporary values are gone)
+    wipe(Pad.got)
     for _, entry in ipairs(WANTED) do
-        local cvar, value = entry[1], entry[2]
+        local cvar, value = entry[1], Pad.Value(entry)
         local old = C_CVar.GetCVar(cvar)
         if entry.town and townShown then value = TownValue(ns.db.saved[cvar] or old) end
         refused[cvar] = nil
-        if pad and entry.corpse then
-            Pad.Plates(cvar, corpseShown)
+        if pad and (entry.temp or entry.corpse) then
+            Pad.Temp(cvar, (entry.temp or corpseShown) and value or nil)
+            if entry.temp or corpseShown then Pad.got[cvar] = C_CVar.GetCVar(cvar) end
         elseif pad and entry.pad then
             -- (left to the gamepad UI)
-        elseif entry.npcIcon and (ns.db.gameIcons or not SparkleSwitchesOn()) or entry.corpse and not corpseShown then
+        elseif Yours.Left(entry, old) then
+            -- (left off)
+        elseif not value or entry.npcIcon and (ns.db.gameIcons or not SparkleSwitchesOn()) or entry.corpse and not corpseShown then
             PutBack(cvar)
-        elseif old ~= nil and not Same(old, value) and not Enough(entry, old) then
+        elseif old ~= nil and not Same(old, value) and (not Enough(entry, old) or Same(old, ns.db.applied[cvar])) then
             C_CVar.SetCVar(cvar, value)
-            -- Save only if the game accepted it, and only once.
-            if Same(C_CVar.GetCVar(cvar), value) then
+            -- Save only if the game accepted it (a distance: as far as it goes), and only once.
+            local now = C_CVar.GetCVar(cvar)
+            if entry.least then Pad.got[cvar] = now end
+            if Same(now, value) or entry.least and not Same(now, old) then
                 if ns.db.saved[cvar] == nil then ns.db.saved[cvar] = old end
-                ns.db.applied[cvar] = value
+                ns.db.applied[cvar] = now
+            elseif entry.far or Same(now, ns.db.applied[cvar]) then
+                -- (no farther than it was)
             else
                 refused[cvar] = true
             end
@@ -2719,7 +2860,10 @@ end
 
 local function RestoreSetup()
     corpseShown = false
-    if ns.GamepadUI() then Pad.Plates("SoftTargetNameplateInteract", false) end
+    if ns.GamepadUI() then
+        for cvar in pairs(Pad.temp) do Pad.Temp(cvar, nil) end
+    end
+    wipe(Pad.temp)
     for cvar in pairs(ns.db.saved) do PutBack(cvar) end
     for cvar in pairs(ns.db.applied) do
         if ns.db.saved[cvar] == nil then ns.db.applied[cvar] = nil end
@@ -2736,25 +2880,39 @@ local function Setup()
     end
     pendingSetup = nil
     ns.settingUp = true -- (our own writes aren't someone else's changes)
-    if SparklesOn() then ApplySetup() else RestoreSetup() end
+    local on = SparklesOn() and true or false
+    if on then ApplySetup() else RestoreSetup() end
     ns.settingUp = nil
+    -- Sparkles turned on with a setting they need left off: said again.
+    if on and Yours.sparkled == false and ns.db.leftOff and next(ns.db.leftOff) then ns.WarnLeftOff() end
+    Yours.sparkled = on
 end
 
 -- A corpse becoming the interact target, or no longer being it; towns.
 local corpseWatch = CreateFrame("Frame")
 corpseWatch:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
+corpseWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
 pcall(corpseWatch.RegisterEvent, corpseWatch, "INPUT_DEVICE_INTERFACE_TRANSITION") -- (not in every version of the game)
 for event in pairs(TOWN_EVENTS) do corpseWatch:RegisterEvent(event) end
 corpseWatch:SetScript("OnEvent", function(_, event)
+    if not Running() then return end
     if event == "INPUT_DEVICE_INTERFACE_TRANSITION" then
         C_Timer.After(0, Setup) -- the gamepad UI on or off (after its own handler)
         return
     end
-    if TOWN_EVENTS[event] then
-        if InTown() ~= (townShown or false) then Setup() end
+    if event == "PLAYER_ENTERING_WORLD" then
+        Yours.loaded = GetTime()
+        -- The gamepad UI can bring its values after ours.
+        if ns.GamepadUI() then C_Timer.After(0.5, function() if ns.SetupLost() then Setup() end end) end
         return
     end
-    if CorpseTargeted() ~= corpseShown then Setup() end
+    if TOWN_EVENTS[event] then
+        if InTown() ~= (townShown or false) or Pad.Corpses() ~= (corpseShown or false) then Setup() end
+        return
+    end
+    if Pad.Corpses() ~= corpseShown then Setup() end
+    -- What to do with a corpse someone else killed can be known a moment after it is your target.
+    if ns.GamepadUI() and CorpseTargeted() then C_Timer.After(0.15, UpdateAll) end
 end)
 
 -- What the other files use of this one.
@@ -2787,13 +2945,14 @@ end
 -- Sparkles are on and a CVar they need isn't as Setup left it (and the game takes our value).
 function ns.SetupLost()
     if not SparklesOn() then return false end
-    local town, corpse = InTown(), CorpseTargeted()
+    local town, corpse = InTown(), Pad.Corpses()
     local pad = ns.GamepadUI()
     for _, entry in ipairs(WANTED) do
-        local cvar, value = entry[1], entry[2]
+        local cvar, value = entry[1], Pad.Value(entry)
         local now = C_CVar.GetCVar(cvar)
         if entry.town and town then value = TownValue(ns.db.saved[cvar] or now) end
-        local unused = entry.npcIcon and (ns.db.gameIcons or not SparkleSwitchesOn()) or entry.corpse and not corpse or entry.pad and pad
+        local unused = not value or entry.npcIcon and (ns.db.gameIcons or not SparkleSwitchesOn()) or entry.corpse and not corpse or entry.pad and pad
+            or Yours.Left(entry, now)
         if not unused and not refused[cvar] and now ~= nil and not Same(now, value) and not Enough(entry, now) then return true end
     end
     return false

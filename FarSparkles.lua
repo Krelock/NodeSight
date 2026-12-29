@@ -362,12 +362,15 @@ local function Start()
     driver:Show()
 end
 
+-- Whether this version of the game has the map pin and the marker.
+ns.CAN_FAR = C_SuperTrack ~= nil and C_Navigation ~= nil and C_Map.SetUserWaypoint ~= nil
+
 -- The settings say this in red by the checkbox.
 ns.FAR_WARNING = "Takes over your map pin and quest tracking while on."
 
 -- The setting changed. Off: the next frame gives the pin back, then nothing runs.
 function ns.FarSparklesChanged()
-    if far.stopped then return end
+    if far.stopped or not ns.CAN_FAR then return end
     if ns.db.farSparkles then
         NavIn()
         Start()
@@ -380,6 +383,7 @@ end
 -- (a logout with the world map open) is given back at the first loading screen, and
 -- nothing is taken before it: the pin still there may be ours.
 function ns.FarSparkles()
+    if not ns.CAN_FAR then return end
     if ns.db.farSparkles or type(Saved().farPinWas) == "table" then
         far.wait = true
         Start()

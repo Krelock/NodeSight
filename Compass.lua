@@ -225,7 +225,7 @@ local function Make()
         marks[i] = region
     end
     pointer = art:CreateTexture(nil, "OVERLAY")
-    pointer:SetAtlas("Navigation-Tracked-Arrow")
+    ns.SetArt(pointer, "Navigation-Tracked-Arrow")
     pointer:SetSize(18, 15)
     pointer:SetRotation(pi) -- (pointing down at the place)
     pointer:Hide()

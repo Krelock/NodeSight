@@ -51,6 +51,26 @@ end
 local ShowWhatsNew, ShowNotice
 do
     local WHATS_NEW = {
+        { version = "4.2.2",
+            { "New", {
+                { "Flash in reach.", "Off by default. Sparkles flash when you get close enough to gather, without dimming the ones too far away. Turn it on in Sparkle settings, under Look" },
+            } },
+            { "Changes", {
+                { "Interact settings stay how you set them.", "Turn off Enable Interact Key or Interact Key Icons in Options, or in Plater, and NodeSight leaves it off and tells you sparkles need it. The popup has a button to turn it back on. Before, NodeSight turned them back on right away" },
+            } },
+            { "Fixes", {
+                { "Controller: sparkles all around you.", "With the Gamepad UI on, things only sparkled in front of you and from a shorter distance. Now it's all around you and as far as with a mouse" },
+                { "Controller: other players' kills.", "With the Gamepad UI on, corpses you didn't kill yourself often didn't sparkle when you could loot or skin them" },
+                { "Controller: uneven brightness.", "With the Gamepad UI on, sparkles got dimmer on things you weren't facing" },
+                { "Plater's icons.", "Plater's own interact icon still showed over herbs, ore and other objects with Keep the game's icons off. NodeSight now hides it, like the game's own icon" },
+                { "Thank you, Shadowz325.", "They found the controller problems and worked out the fixes. Flash in reach comes from them too" },
+            } },
+        },
+        { version = "4.2.1",
+            { "New", {
+                { "Classic Era, Burning Crusade Anniversary, Mists of Pandaria and Retail.", "NodeSight now runs there too, with a download for each and that game's own herbs, ore and known spawns. On Retail the known spawns go up to Pandaria" },
+            } },
+        },
         { version = "4.2.0",
             { "New", {
                 { "Tracking reminder.", "On by default. An icon shows on your screen while you have no tracking on. Click it to turn Find Herbs, Find Minerals or Find Treasure on. Turn it off in General" },
@@ -431,7 +451,8 @@ local COLLECT_NEWS = RED_FONT_COLOR:WrapTextInColorCode("NodeSight can't see liv
     .. "\n\nNew: Collecting (Beta) shows every spot a herb or ore can spawn on your world map and minimap. They're spawn "
     .. "points, so a node may already be picked."
 local COLLECT_ON = "\n\n%s on NodeSight's General page or with Ctrl Left Click on the minimap button."
-    .. "\n\nYour sparkles work as before."
+    .. "\n\nYour sparkles work as before. They need the game's %s and %s, so NodeSight turns both on. "
+    .. "If you turn one off, it stays off and the sparkles stop."
 
 local OPENMAP_NEWS = "NodeSight works with OpenMap: herbs and ore show on its map as simple icons. "
     .. "Set up opens the world map beside Collecting's setup, so you see each change."
@@ -440,7 +461,10 @@ function ns.ShowOpenMapNews()
 end
 
 function ns.ShowCollectNews()
-    if ns.OptionsOnly() then return ShowNotice("NodeSight", COLLECT_NEWS .. COLLECT_ON:format("Turn it on any time"), true) end
-    ShowNotice("NodeSight", COLLECT_NEWS .. COLLECT_ON:format("Click Set up to try it, or turn it on any time"), true,
+    local function Text(how)
+        return COLLECT_NEWS .. COLLECT_ON:format(how, ENABLE_INTERACT_TEXT, INTERACT_ICONS_OPTION)
+    end
+    if ns.OptionsOnly() then return ShowNotice("NodeSight", Text("Turn it on any time"), true) end
+    ShowNotice("NodeSight", Text("Click Set up to try it, or turn it on any time"), true,
         { "Set up", function() ns.ShowCollectSetup() end })
 end

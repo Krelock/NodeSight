@@ -230,7 +230,7 @@ local function RegisterSettings()
             "Remembers each place you gather a herb or ore, on this computer only. Off: nothing new is remembered and the world map shows no marks; the places remembered are kept.",
             function() ns.UpdateCollect() end)
         Checkbox("collectSpawns", "Every known spawn",
-            "Marks every known herb and ore spawn in Forever, whether or not you've been there. A known spawn is where one can grow, not one that's up now.",
+            "Marks every known herb and ore spawn " .. (ns.VERSION and ns.VERSION.where or "in Forever") .. ", whether or not you've been there. A known spawn is where one can grow, not one that's up now.",
             function() ns.RereadNodePins() end)
         Checkbox("collectMap", "World map marks",
             "A small herb or ore icon on the world map for each place you gathered at. Put your mouse on one to see what it was.",
@@ -296,9 +296,11 @@ local function RegisterSettings()
         Slider("nodeArrowSize", "Next node arrow's size (%)", arrowSize[1], arrowSize[2], "How big the arrow is.", function() ns.ArrowChanged() end, arrowSize[3])
         Checkbox("nodeArrowSkill", "Next node arrow's skill colored ring",
             "Puts a ring around the node in the color of your skill-up chance, as on the map.", function() ns.ArrowChanged() end)
-        Checkbox("farSparkles", "Far away sparkles (Beta)",
-            "A column of sparkles in the world where the arrow would point, within its range. " .. RED_FONT_COLOR:WrapTextInColorCode(ns.FAR_WARNING),
-            function() ns.FarSparklesChanged() end)
+        if ns.CAN_FAR then
+            Checkbox("farSparkles", "Far away sparkles (Beta)",
+                "A column of sparkles in the world where the arrow would point, within its range. " .. RED_FONT_COLOR:WrapTextInColorCode(ns.FAR_WARNING),
+                function() ns.FarSparklesChanged() end)
+        end
         layout:AddInitializer(CreateSettingsButtonInitializer("Remembered places", "Forget all", function() ns.AskForget() end,
             "Forgets every place NodeSight remembered, for all your characters. It asks first.", false))
         Header("Collecting is new and will be improved in future updates.")
@@ -320,6 +322,7 @@ local function RegisterSettings()
         Checkbox("townInteractOff", "Interact Key off in towns (Beta)", TOWN_TIP, function() ns.Setup() end)
         Slider("brightness", "Brightness", 10, 100, "How bright the sparkles are.", LookChanged)
         Checkbox("reachLook", "Dimmer out of reach", "Dimmer when it's too far to gather. Flashes when you get in range.", LookChanged)
+        Checkbox("reachFlash", "Flash in reach", "A flash when you get in range, without the dimming.", LookChanged)
         Checkbox("combatHide", "Hide in combat", "No sparkles while you're in combat.", LookChanged)
         Checkbox("instanceHide", "Hide in instances", "No sparkles in dungeons and raids.", LookChanged)
         Checkbox("wallHide", "Hide behind walls (Beta)", "Sparkles fade out while the game dims the node's nameplate for being out of sight, like behind a wall.", LookChanged)
