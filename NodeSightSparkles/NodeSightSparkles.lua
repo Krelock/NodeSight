@@ -45,6 +45,7 @@ local defaults = {
     lootStyle = 27, lootColor = "ffffd84b", lootSize = 100, lootHeight = -115, lootCount = 7,
     brightness = 100, -- sparkle alpha, in percent
     reachLook = false, -- dimmer out of reach, a flash in reach
+    reachFlash = false, -- the flash alone
     combatHide = false, -- no sparkles in combat
     wallHide = false, -- sparkles fade while the game dims their plate as out of sight
     instanceHide = false, -- no sparkles in dungeons and raids
@@ -103,7 +104,7 @@ end
 -- shared ones) or the ones shared by every character that has its own turned off
 -- (NodeSightSparklesDB). The CVars to put back are always shared, as the CVars are,
 -- and so are the Sparkle Maker's sparkles.
-local SHARED = { questObjects = true, saved = true, applied = true, made = true, madeTop = true, makerWarned = true }
+local SHARED = { questObjects = true, saved = true, applied = true, leftOff = true, made = true, madeTop = true, makerWarned = true }
 local settings -- the settings in use from login on
 
 local lookForIcons -- a first install: Keep the game's icons still to be worked out

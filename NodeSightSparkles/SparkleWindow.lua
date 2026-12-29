@@ -73,7 +73,7 @@ local SETS = {
 local GENERAL = { gameIcons = true, brightness = true, reachLook = true, combatHide = true, instanceHide = true, wallHide = true,
     harvest = true, grayTooHard = true, myProfessions = true, cultivation = true, rareGlow = true, sparkleSound = true,
     gatherDim = true, minimapButton = true, townInteractOff = true, stoneBackground = true, skillColors = true,
-    mailboxes = true, sparkleNames = true }
+    mailboxes = true, sparkleNames = true, reachFlash = true }
 
 -- The list's sparkle entries: each kind (its name, what it sparkles on and its icon), then the settings.
 local TABS = {
@@ -100,6 +100,23 @@ local TABS = {
 local GAME_ICONS = { herbs = "Crosshair_GatherHerbs_64", ore = "Crosshair_Mine_64", chests = "Crosshair_lootall_64",
     quests = "Crosshair_questinteract_64", others = "Crosshair_interact_64", bobber = "Crosshair_interact_64",
     skinning = "Crosshair_Skin_64", loot = "Crosshair_lootall_64" }
+-- Classic Era has no such atlases: its cursor files.
+GAME_ICONS.files = { herbs = "GatherHerbs", ore = "Mine", chests = "LootAll", quests = "Quest", others = "Interact",
+    bobber = "Interact", skinning = "Skin", loot = "LootAll" }
+function GAME_ICONS.Set(texture, kind)
+    if C_Texture.GetAtlasExists(GAME_ICONS[kind]) then
+        texture:SetAtlas(GAME_ICONS[kind])
+    else
+        texture:SetTexture("Interface\\Cursor\\" .. GAME_ICONS.files[kind])
+    end
+end
+-- A layer's eye, open or closed (without the game master's icons: one eye, gray when closed).
+function GAME_ICONS.Eye(texture, off)
+    local own = C_Texture.GetAtlasExists("GM-icon-visible")
+    texture:SetAtlas(not own and "socialqueuing-icon-eye" or off and "GM-icon-visibleDis" or "GM-icon-visible")
+    texture:SetDesaturated(not own and off)
+    texture:SetAlpha(not own and off and 0.5 or 1)
+end
 -- Show names: none over a corpse (its plate has its own).
 local NO_NAME = { skinning = true, loot = true }
 -- Added to the on/off box's tooltip.
@@ -128,6 +145,7 @@ function ns.RefusedText(cvar)
     return ("Something keeps turning off %s, which sparkles need. Another addon or a setting may be changing it.")
         :format(CVAR_NAMES[cvar] or cvar)
 end
+ns.ICONS_OFF = ("Sparkles need %s (%s > %s)."):format(INTERACT_ICONS_OPTION, SETTINGS_TITLE, SETTING_GROUP_ACCESSIBILITY)
 -- Corpses only get a plate to sparkle on with the game's enemy nameplates on.
 ns.PLATES_OFF = ("Corpse sparkles need %s (%s > %s)."):format(UNIT_NAMEPLATES_SHOW_ENEMIES, SETTINGS_TITLE, NAMEPLATES_LABEL)
 local function Problems()
@@ -674,10 +692,11 @@ local function Build()
     turnOn:SetText(ENABLE)
     turnOn:SetPoint("LEFT", window.interactOff, "RIGHT", 8, 0)
     turnOn:SetScript("OnClick", function()
-        ns.Setup()
+        ns.TurnInteractOn()
         Refresh()
     end)
-    Tooltip(turnOn, ENABLE_INTERACT_TEXT, "Turns the game's Enable Interact Key back on, so sparkles show again.")
+    local function Needed() return ns.InteractOff() and ENABLE_INTERACT_TEXT or INTERACT_ICONS_OPTION end
+    Tooltip(turnOn, Needed, function() return ("Turns the game's %s back on, so sparkles show again."):format(Needed()) end)
     window.turnOn = turnOn
     -- Otherwise the first reason sparkles may not show, with all of them in its tooltip.
     local problem = New("Frame", window)
@@ -1083,15 +1102,17 @@ local function Build()
         "How bright the sparkles are.")
     window.reachLook = At(Checkbox(general, -98, "Dimmer out of reach", "reachLook",
         "Dimmer when it's too far to gather. Flashes when you get in range."))
-    window.rareGlow = At(Checkbox(general, -98, "Rare nodes stand out", "rareGlow",
-        "A gold glow on rare herbs and ore like Black Lotus and Truesilver."), RIGHT_COLUMN)
+    window.reachFlash = At(Checkbox(general, -98, "Flash in reach", "reachFlash",
+        "A flash when you get in range, without the dimming."), RIGHT_COLUMN)
     window.grayTooHard = At(Checkbox(general, -130, "Gray when your skill is too low", "grayTooHard",
         "Herbs and ore your skill is too low for sparkle gray."))
     window.skillColors = At(Checkbox(general, -130, "Skill colors", "skillColors",
         "Herbs and ore sparkle orange, yellow, green or gray by your chance of a skill-up, and red when your skill is too low."), RIGHT_COLUMN)
+    window.rareGlow = At(Checkbox(general, -162, "Rare nodes stand out", "rareGlow",
+        "A gold glow on rare herbs and ore like Black Lotus and Truesilver."))
     local harvest = New("DropdownButton", general, "WowStyle1DropdownTemplate")
     harvest:SetWidth(180)
-    Row(general, -164, "When gathered", harvest,
+    Row(general, -196, "When gathered", harvest,
         "What the sparkles do when you loot it. Picking one plays it on the preview.")
     window.harvest = harvest
     local function IsHarvest(i) return ns.db.harvest == i end
@@ -1112,30 +1133,30 @@ local function Build()
     show:SetScript("OnClick", function() PlayHarvest() end)
     Tooltip(show, PREVIEW, "Plays it on the preview.")
     window.showHarvest = show
-    Header(-202, "When to hide")
-    window.combatHide = At(Checkbox(general, -232, "Hide in combat", "combatHide",
+    Header(-234, "When to hide")
+    window.combatHide = At(Checkbox(general, -264, "Hide in combat", "combatHide",
         "No sparkles while you're in combat."))
-    window.instanceHide = At(Checkbox(general, -232, "Hide in instances", "instanceHide",
+    window.instanceHide = At(Checkbox(general, -264, "Hide in instances", "instanceHide",
         "No sparkles in dungeons and raids."), RIGHT_COLUMN)
-    window.gatherDim = At(Checkbox(general, -264, "Dim while gathering", "gatherDim",
+    window.gatherDim = At(Checkbox(general, -296, "Dim while gathering", "gatherDim",
         "Sparkles fade while you gather so you can see the node."))
-    window.wallHide = At(Checkbox(general, -264, "Hide behind walls (Beta)", "wallHide",
+    window.wallHide = At(Checkbox(general, -296, "Hide behind walls (Beta)", "wallHide",
         "Sparkles fade out while the game dims the node's nameplate for being out of sight, like behind a wall."), RIGHT_COLUMN)
-    Header(-302, "Extras")
-    window.sparkleSound = At(Checkbox(general, -332, "Sparkle sound", "sparkleSound",
+    Header(-334, "Extras")
+    window.sparkleSound = At(Checkbox(general, -364, "Sparkle sound", "sparkleSound",
         "Plays a soft sound when something near you starts sparkling. Each kind's page has its own."))
-    window.townInteractOff = At(Checkbox(general, -332, "Interact Key off in towns (Beta)", "townInteractOff",
+    window.townInteractOff = At(Checkbox(general, -364, "Interact Key off in towns (Beta)", "townInteractOff",
         "Turns the game's Interact Key off while you're in a town or inn, so it doesn't pick the NPCs there. Nothing sparkles in town then."), RIGHT_COLUMN)
-    window.myProfessions = At(Checkbox(general, -364, "Only for my professions", "myProfessions",
+    window.myProfessions = At(Checkbox(general, -396, "Only for my professions", "myProfessions",
         "Herbs sparkle only if you have Herbalism, ore only with Mining, and corpses only with Skinning."))
     -- An addon with pages of its own has these there.
-    window.minimapButton = At(Checkbox(general, -364, "Minimap button", "minimapButton",
+    window.minimapButton = At(Checkbox(general, -396, "Minimap button", "minimapButton",
         "The button on the minimap."), RIGHT_COLUMN)
-    window.cultivation = At(Checkbox(general, -396, "Show when Cultivation is ready", "cultivation",
+    window.cultivation = At(Checkbox(general, -428, "Show when Cultivation is ready", "cultivation",
         "Tauren: the Cultivation icon over a herb you can cultivate now. Works without herb sparkles and without Herbalism. Like sparkles, it turns on the game's Interact Key."))
-    window.own = At(Checkbox(general, -428, "Settings for this character only", "own",
+    window.own = At(Checkbox(general, -460, "Settings for this character only", "own",
         "This character keeps its own settings. Untick it to use the settings your other characters share. It offers a reload to switch."))
-    window.stone = At(Checkbox(general, -428, "Stone background", "stoneBackground",
+    window.stone = At(Checkbox(general, -460, "Stone background", "stoneBackground",
         "Blizzard's stone texture behind this window, warmed to the logo's brown. Off: plain brown."), RIGHT_COLUMN)
     for _, box in ipairs({ window.minimapButton, window.own, window.stone }) do
         for _, part in ipairs({ box, box.label, box.hover }) do part:SetShown(not ns.WINDOW_PAGES) end
@@ -2554,7 +2575,7 @@ function RefreshMaker()
             row.bar:SetShown(picked)
             row.text:SetFontObject(picked and "GameFontHighlight" or off and "GameFontDisable" or "GameFontNormal")
             row.icon:SetAlpha(off and 0.4 or 1)
-            row.eye.art:SetAtlas(off and "GM-icon-visibleDis" or "GM-icon-visible")
+            GAME_ICONS.Eye(row.eye.art, off)
         end
     end
     page.add:SetShown(effects + styles < ns.MADE_MAX_PARTS) -- (hidden when full: the sixth chip takes its place)
@@ -2764,7 +2785,9 @@ function Refresh()
     window.maker:SetShown(isMaker)
     window.preview:SetShown(not tab.page)
     window.edge:SetShown(not tab.page)
-    window.interactOff:SetShown(ns.InteractOff())
+    local keyOff = ns.InteractOff()
+    window.interactOff:SetText(keyOff and ns.INTERACT_OFF or ns.ICONS_OFF)
+    window.interactOff:SetShown(keyOff or ns.IconsLeftOff())
     window.turnOn:SetShown(window.interactOff:IsShown())
     window.platesOff = ns.CorpsePlatesOff()
     local problems = window.interactOff:IsShown() and {} or Problems()
@@ -2805,7 +2828,7 @@ function Refresh()
     window.sparkleNames:SetChecked(names)
     window.sparkleNames:SetShown(not NO_NAME[tab.key])
     window.sparkleNames.label:SetShown(not NO_NAME[tab.key])
-    window.gameIcon:SetAtlas(GAME_ICONS[kind])
+    GAME_ICONS.Set(window.gameIcon, kind)
     local cultivation = window.cultivationIcon and kind == "herbs" and ns.db.cultivation == true
     window.gameIcon:SetShown(ns.db.gameIcons == true and not cultivation)
     if window.cultivationIcon then window.cultivationIcon:SetShown(cultivation) end
@@ -2817,6 +2840,7 @@ function Refresh()
     window.stone:SetChecked(ns.db.stoneBackground == true)
     window.brightness:SetValue(ns.db.brightness)
     window.reachLook:SetChecked(ns.db.reachLook)
+    window.reachFlash:SetChecked(ns.db.reachFlash)
     window.combatHide:SetChecked(ns.db.combatHide)
     window.instanceHide:SetChecked(ns.db.instanceHide)
     window.wallHide:SetChecked(ns.db.wallHide)
@@ -2996,8 +3020,8 @@ function ns.HideSparkleWindow() if window then window:Hide() end end
 ---------------------------------------------------------------------------
 -- Interact Key turned off
 ---------------------------------------------------------------------------
--- Turned off while sparkles are on: a dialog like the game's offers it back. The same
--- dialog says when the game refuses another CVar sparkles need.
+-- It or Interact Key Icons turned off while sparkles are on: a dialog like the game's offers
+-- it back. The same dialog says when the game refuses another CVar sparkles need.
 
 local notice
 
@@ -3040,7 +3064,7 @@ local function ShowNotice(message, plain)
         notice.text = text
         notice.enable = DialogButton(notice, ENABLE, function()
             notice:Hide()
-            ns.Setup()
+            ns.TurnInteractOn()
             if window and window:IsShown() then Refresh() end
         end)
         notice.close = DialogButton(notice, CLOSE, function() notice:Hide() end)
@@ -3267,6 +3291,18 @@ function TellPlates(login)
     end)
 end
 
+-- You turned a setting sparkles need off (Sparkles.lua leaves it so), or sparkles on with
+-- one still off.
+function ns.WarnLeftOff()
+    if window and window:IsShown() then Refresh() end
+    ns.AfterFight("interact", function()
+        if ns.InteractOff() then return ShowNotice(ns.INTERACT_OFF) end
+        if not ns.IconsLeftOff() then return end
+        ShowNotice(ns.ICONS_OFF .. (ns.db.gameIcons and " To hide the icons, untick Keep the game's icons."
+            or " The icons stay hidden while sparkles are on."))
+    end)
+end
+
 local interactWatch = CreateFrame("Frame")
 interactWatch:RegisterEvent("CVAR_UPDATE")
 interactWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -3295,6 +3331,8 @@ interactWatch:SetScript("OnEvent", function(_, event, name)
     local cvar = event == "CVAR_UPDATE" and not issecretvalue(name) and type(name) == "string" and name:lower()
     if event ~= "CVAR_UPDATE" then
         KeepOn()
+    elseif cvar and ns.YourChange(cvar) then
+        return -- (looked at on the next frame)
     elseif cvar and ns.SetupWants(cvar) then
         KeepOn(cvar)
     end
